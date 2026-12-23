@@ -1,0 +1,27 @@
+From f97b71ffef1662f8d1b0e409f8fb57e3d3e6c288 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 16:31:23 -0600
+Subject: [PATCH] PS4: log the GPU clock the system reports
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ src/amd/common/ac_ps4_drm.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index d6fa037..c616944 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -602,6 +602,9 @@ ps4_load_gnm(ac_drm_device *dev)
+       ps4_log("radv/ps4: libSceGnmDriver symbols missing\n");
+       return false;
+    }
++   void *clock = NULL;
++   if (!sceKernelDlsym(module, "sceGnmGetGpuCoreClockFrequency", &clock) && clock)
++      ps4_log("radv/ps4: GPU clock %u Hz\n", ((uint32_t (*)(void))clock)());
+    dev->gnm_module = module;
+    return true;
+ }
+-- 
+2.54.0.windows.1
+

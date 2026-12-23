@@ -1,0 +1,5 @@
+Name: libdrm_amdgpu
+Description: libdrm headers only (PS4 has no DRM)
+Version: 2.4.125
+Cflags: -I@DRM@ -I@DRM@/include/drm -I@DRM@/amdgpu
+Libs:

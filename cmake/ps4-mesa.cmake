@@ -1,0 +1,27 @@
+if (DEFINED ENV{SPIN_MILKDROP_DIR})
+    file(TO_CMAKE_PATH "$ENV{SPIN_MILKDROP_DIR}" _spin_md)
+else ()
+    set(_spin_md "C:/PS4Dev/milkdrop")
+endif ()
+if (NOT DEFINED ENV{OPENORBIS})
+    set(ENV{OPENORBIS} "C:/PS4Dev/pacbrew-ps4/opt/pacbrew/ps4/openorbis")
+endif ()
+set(ENV{PS4_LLVM} "C:/PS4Dev/llvm21")
+
+include("${CMAKE_CURRENT_LIST_DIR}/ps4-windows.cmake")
+
+set(SPIN_MILKDROP_DIR "${_spin_md}" CACHE INTERNAL "")
+set(SPIN_SYSROOT "${_spin_md}/sysroot" CACHE INTERNAL "")
+set(SPIN_MESA_SRC "${_spin_md}/src/mesa-26.0.8" CACHE INTERNAL "")
+set(SPIN_MESA_BUILD "${_spin_md}/build/mesa" CACHE INTERNAL "")
+
+set(_spin_flags "-target x86_64-pc-freebsd12-elf -D_GNU_SOURCE -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4 -D__BSD_VISIBLE -D_BSD_SOURCE -fPIC -funwind-tables -march=btver2 -isysroot ${_ps4w_sysroot} -isystem ${SPIN_SYSROOT}/libc-overlay -isystem ${_ps4w_sysroot}/include -idirafter ${_ps4w_sysroot}/usr/include")
+set(CMAKE_ASM_FLAGS_INIT "${_spin_flags}")
+set(CMAKE_C_FLAGS_INIT "${_spin_flags}")
+set(CMAKE_CXX_FLAGS_INIT "-nostdinc++ -isystem ${SPIN_SYSROOT}/include/c++/v1 ${_spin_flags}")
+set(CMAKE_C_STANDARD_LIBRARIES "-lkernel -lc -lclang_rt.builtins-x86_64 -lSceLibcInternal")
+set(CMAKE_CXX_STANDARD_LIBRARIES "${CMAKE_C_STANDARD_LIBRARIES} ${SPIN_SYSROOT}/lib/libc++.a ${SPIN_SYSROOT}/lib/libc++abi.a ${_ps4w_sysroot}/lib/libunwind.a")
+
+set(CMAKE_HAVE_LIBC_PTHREAD 1 CACHE INTERNAL "")
+set(CMAKE_THREAD_LIBS_INIT "" CACHE INTERNAL "")
+set(Threads_FOUND TRUE CACHE INTERNAL "")

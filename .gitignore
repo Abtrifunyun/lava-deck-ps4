@@ -1,0 +1,11 @@
+/build/
+*.pkg
+*.oelf
+*.elf
+*.o
+eboot.bin
+/secrets/
+*.prx
+__pycache__/
+/data/common/romfs/spin-demo.flac
+/data/common/romfs/spin-sync.flac

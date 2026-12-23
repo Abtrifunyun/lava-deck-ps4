@@ -1,0 +1,25 @@
+[binaries]
+c = ['@LLVM@/clang.exe', '--target=x86_64-pc-freebsd12-elf']
+cpp = ['@LLVM@/clang++.exe', '--target=x86_64-pc-freebsd12-elf']
+c_ld = 'lld'
+cpp_ld = 'lld'
+python3 = '@MD@/venv/Scripts/python.exe'
+ar = '@LLVM@/llvm-ar.exe'
+strip = '@LLVM@/llvm-strip.exe'
+pkg-config = 'pkgconf'
+
+[properties]
+needs_exe_wrapper = true
+pkg_config_libdir = '@MD@/pkgconfig'
+
+[built-in options]
+c_args = ['-target', 'x86_64-pc-freebsd12-elf', '-D_GNU_SOURCE', '-D__PS4__', '-D__OPENORBIS__', '-D__ORBIS__', '-DPS4', '-D__BSD_VISIBLE', '-D_BSD_SOURCE', '-fPIC', '-funwind-tables', '-march=btver2', '-isysroot', '@OPENORBIS@', '-isystem', '@MD@/sysroot/libc-overlay', '-isystem', '@KIT@/gpu/mesa-overlay', '-I@DRM@', '-I@DRM@/include/drm', '-isystem', '@OPENORBIS@/include', '-I@OPENORBIS@/usr/include']
+cpp_args = ['-nostdinc++', '-isystem', '@MD@/sysroot/include/c++/v1', '-target', 'x86_64-pc-freebsd12-elf', '-D_GNU_SOURCE', '-D__PS4__', '-D__OPENORBIS__', '-D__ORBIS__', '-DPS4', '-D__BSD_VISIBLE', '-D_BSD_SOURCE', '-fPIC', '-funwind-tables', '-march=btver2', '-isysroot', '@OPENORBIS@', '-isystem', '@MD@/sysroot/libc-overlay', '-isystem', '@KIT@/gpu/mesa-overlay', '-I@DRM@', '-I@DRM@/include/drm', '-isystem', '@OPENORBIS@/include', '-I@OPENORBIS@/usr/include']
+c_link_args = ['-nostdlib', '-Wl,-m,elf_x86_64', '-Wl,-pie', '-Wl,--eh-frame-hdr', '-Wl,--script,@OPENORBIS@/link.x', '-L@OPENORBIS@/lib', '@OPENORBIS@/lib/crt1.o', '-lkernel', '-lc', '-lclang_rt.builtins-x86_64', '-lSceLibcInternal']
+cpp_link_args = ['-nostdlib', '-Wl,-m,elf_x86_64', '-Wl,-pie', '-Wl,--eh-frame-hdr', '-Wl,--script,@OPENORBIS@/link.x', '-L@OPENORBIS@/lib', '@OPENORBIS@/lib/crt1.o', '-lkernel', '-lc', '-lclang_rt.builtins-x86_64', '-lSceLibcInternal', '@MD@/sysroot/lib/libc++.a', '@MD@/sysroot/lib/libc++abi.a', '@OPENORBIS@/lib/libunwind.a']
+
+[host_machine]
+system = 'freebsd'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'

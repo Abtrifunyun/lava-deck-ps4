@@ -1,0 +1,146 @@
+{
+  "base_url": "https://pacman.mydedibox.fr/pacbrew/packages/",
+  "index_date": "2026-11-29",
+  "packages": [
+    {
+      "name": "ps4-openorbis-bzip2",
+      "version": "1.0.6-3",
+      "file": "ps4-openorbis-bzip2-1.0.6-3-any.pkg.tar.xz",
+      "size": 34792,
+      "sha256": "de5e4b3441326b47c9e57693d7e86bc837070c6af4581d60ccdbdb6230f3ffcb"
+    },
+    {
+      "name": "ps4-openorbis-ffmpeg",
+      "version": "5.0-5",
+      "file": "ps4-openorbis-ffmpeg-5.0-5-any.pkg.tar.xz",
+      "size": 7755100,
+      "sha256": "84ac95ed3f66aead48b21ec8b2213a58c06c82e0168450fae9e0e49eba7aecfb"
+    },
+    {
+      "name": "ps4-openorbis-freetype",
+      "version": "2.10.1-3",
+      "file": "ps4-openorbis-freetype-2.10.1-3-any.pkg.tar.xz",
+      "size": 477332,
+      "sha256": "a084e5b84f3c39d5bd59ac53dbfdc97f7d74cdad9f439ec4454f8d57c134d6e3"
+    },
+    {
+      "name": "ps4-openorbis-glm",
+      "version": "0.9.9.8-2",
+      "file": "ps4-openorbis-glm-0.9.9.8-2-any.pkg.tar.xz",
+      "size": 185504,
+      "sha256": "63d797098ce710364067e7c0d1ab965fd578930fffd2a293bc545807e3a37e62"
+    },
+    {
+      "name": "ps4-openorbis-headers",
+      "version": "0.5.2-4",
+      "file": "ps4-openorbis-headers-0.5.2-4-any.pkg.tar.xz",
+      "size": 37990512,
+      "sha256": "056c7fe8b1874f144d3d67464e96a779ff82a230b3179ba4ec43cd5b392c38d7"
+    },
+    {
+      "name": "ps4-openorbis-libass",
+      "version": "0.14.0-2",
+      "file": "ps4-openorbis-libass-0.14.0-2-any.pkg.tar.xz",
+      "size": 96468,
+      "sha256": "4dc0c2736be2970f961f781960ff3e80cdcfc4a88ac1d382b1a15f7d55c36ebf"
+    },
+    {
+      "name": "ps4-openorbis-libconfig",
+      "version": "1.7.3-3",
+      "file": "ps4-openorbis-libconfig-1.7.3-3-any.pkg.tar.xz",
+      "size": 40400,
+      "sha256": "e5576042b5f52b8a98eae1f4a7aadde117d040fa7118b08823b49f410130c05a"
+    },
+    {
+      "name": "ps4-openorbis-libcurl",
+      "version": "7.80.0-3",
+      "file": "ps4-openorbis-libcurl-7.80.0-3-any.pkg.tar.xz",
+      "size": 287876,
+      "sha256": "249c987a8e41e1b7d320cd3129aa1752416dc19e830714d5a38be6c977f5db98"
+    },
+    {
+      "name": "ps4-openorbis-libcxx",
+      "version": "12.0.1-1",
+      "file": "ps4-openorbis-libcxx-12.0.1-1-any.pkg.tar.xz",
+      "size": 967180,
+      "sha256": "26a230e2d53d1ed11732242e7c131d87719d187f5a6f3632c3c4786bf14d3416"
+    },
+    {
+      "name": "ps4-openorbis-libfribidi",
+      "version": "1.0.4-2",
+      "file": "ps4-openorbis-libfribidi-1.0.4-2-any.pkg.tar.xz",
+      "size": 39128,
+      "sha256": "e236677e157bb47d9263be2a309495c124dd0c332b53e01e97d643ba24ab9cc1"
+    },
+    {
+      "name": "ps4-openorbis-libjson-c",
+      "version": "0.15-2",
+      "file": "ps4-openorbis-libjson-c-0.15-2-any.pkg.tar.xz",
+      "size": 52152,
+      "sha256": "4ea32ab597afdfded04a0bf873d55d116fa4fd1cf9c45bd6eaa1604e9fda7979"
+    },
+    {
+      "name": "ps4-openorbis-libmpv",
+      "version": "0.34.1-6",
+      "file": "ps4-openorbis-libmpv-0.34.1-6-any.pkg.tar.xz",
+      "size": 2364800,
+      "sha256": "743d6ef7ef37d94e9aa04ce86d928f7d5fb65ead8ea901191879227f07946abd"
+    },
+    {
+      "name": "ps4-openorbis-libopus",
+      "version": "1.3-2",
+      "file": "ps4-openorbis-libopus-1.3-2-any.pkg.tar.xz",
+      "size": 274612,
+      "sha256": "30294216af18d0ac759f3b59ccf5eb2538dab9acb02a93d0d458a36432debfce"
+    },
+    {
+      "name": "ps4-openorbis-libpng",
+      "version": "1.6.37-3",
+      "file": "ps4-openorbis-libpng-1.6.37-3-any.pkg.tar.xz",
+      "size": 205516,
+      "sha256": "abf49d48a24397c6a2f163fd60344458b662c9411eec215830c4b3d464d0cbb2"
+    },
+    {
+      "name": "ps4-openorbis-libsamplerate",
+      "version": "0.1.9-2",
+      "file": "ps4-openorbis-libsamplerate-0.1.9-2-any.pkg.tar.xz",
+      "size": 981260,
+      "sha256": "2000952080e06210a6a2db891d84ada45e4a52b5063cecd626c82faa11ce2f79"
+    },
+    {
+      "name": "ps4-openorbis-mbedtls",
+      "version": "2.16.6-3",
+      "file": "ps4-openorbis-mbedtls-2.16.6-3-any.pkg.tar.xz",
+      "size": 458996,
+      "sha256": "7fe7ad512c2ccf7b53865433753b9ddcaf6385eed36b8160d93134fa64f0dc58"
+    },
+    {
+      "name": "ps4-openorbis-musl",
+      "version": "1.5-2",
+      "file": "ps4-openorbis-musl-1.5-2-any.pkg.tar.xz",
+      "size": 530196,
+      "sha256": "9efb4e1c02b2004a79438b106e36bf0d311669cfcfdaa669d46caea462087f3f"
+    },
+    {
+      "name": "ps4-openorbis-orbis-lib-gen",
+      "version": "1.3-2",
+      "file": "ps4-openorbis-orbis-lib-gen-1.3-2-any.pkg.tar.xz",
+      "size": 419060,
+      "sha256": "5ea71a7137a1a98eac09e33c4ed36806ecdf1412a4233e1eb0745e497899ec52"
+    },
+    {
+      "name": "ps4-openorbis-sdl2",
+      "version": "2.0.18-16",
+      "file": "ps4-openorbis-sdl2-2.0.18-16-any.pkg.tar.xz",
+      "size": 657888,
+      "sha256": "d447992bfe198bbe08230fbeb512e30d90aa3e03f0561e2041fe2c4d7da32bb2"
+    },
+    {
+      "name": "ps4-openorbis-zlib",
+      "version": "1.3.1-2",
+      "file": "ps4-openorbis-zlib-1.3.1-2-any.pkg.tar.xz",
+      "size": 103412,
+      "sha256": "2b082d25f34d923e2fd35e0b5f29b19e142e263da4380665bb0e80f0a6378700"
+    }
+  ]
+}

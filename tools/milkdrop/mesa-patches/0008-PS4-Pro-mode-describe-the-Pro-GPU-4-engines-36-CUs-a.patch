@@ -1,0 +1,167 @@
+From e014c00977e96a5031957dd359f774228a52cce3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 16:19:33 -0600
+Subject: [PATCH] PS4 Pro mode: describe the Pro GPU (4 engines, 36 CUs) and
+ apply the 4-engine draw fixes
+
+Only when sceKernelIsNeoMode says the title runs in Pro mode. Values from OrbisDesk's
+measurements on a PS4 Pro and the ps4-linux kernel; the IA_MULTI_VGT_PARAM uconfig write from
+PS4 Multiboot and shadPS4.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/amd/common/ac_gpu_info.c     |  7 ++++++
+ src/amd/common/ac_ps4_drm.c      | 41 ++++++++++++++++++++++++++++++++
+ src/amd/vulkan/radv_cmd_buffer.c | 21 +++++++++++++---
+ 3 files changed, 66 insertions(+), 3 deletions(-)
+
+diff --git a/src/amd/common/ac_gpu_info.c b/src/amd/common/ac_gpu_info.c
+index 965a623..93bbdd8 100644
+--- a/src/amd/common/ac_gpu_info.c
++++ b/src/amd/common/ac_gpu_info.c
+@@ -2121,6 +2121,13 @@ void ac_get_raster_config(const struct radeon_info *info, uint32_t *raster_confi
+ {
+    unsigned raster_config, raster_config_1, se_tile_repeat;
+ 
++   /* PS4 Pro in Pro mode, reported as a Bonaire with 4 engines (ac_ps4_drm.c): one packer of two render backends per
++    * engine and SE_PAIR_XSEL 2, AMD's value for 4 engines of 2 backends. On a Pro, Hawaii's 0x2a00161a/0x2e lost
++    * every other 64-pixel tile (OrbisDesk docs/PS4_PRO_NEO.md). */
++   if (info->family == CHIP_BONAIRE && info->max_se == 4) {
++      raster_config = 0x16000012;
++      raster_config_1 = 0x0000002a;
++   } else
+    switch (info->family) {
+    /* 1 SE / 1 RB */
+    case CHIP_HAINAN:
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index 0f94694..d6fa037 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -3571,16 +3571,57 @@ ac_drm_cs_syncobj_timeline_wait(ac_drm_device *dev, uint32_t *handles, uint64_t
+  * Queries: answer as the amdgpu kernel would for a Liverpool-like gfx7 APU (ac_ps4_info.h)
+  */
+ 
++/* A PS4 Pro runs a title in Pro (Neo) mode when its param.sfo ATTRIBUTE has bit 0x00800000. The GPU then has 4
++ * shader engines of 9 CUs, two render backends each (ps4-linux gfx_v7_0.c, CHIP_GLADIUS), instead of the base
++ * PS4's 2 engines. The values follow OrbisDesk's measurements on a Pro (docs/PS4_PRO_NEO.md): 36 CUs, 16 render
++ * backends for the depth counters (shadPS4 num_counter_pairs), and the raster configuration in ac_gpu_info.c.
++ * Tiling stays the base PS4's, as in ps4-linux. */
++int sceKernelIsNeoMode(void);
++int ac_ps4_neo(void);
++
++int
++ac_ps4_neo(void)
++{
++   static int neo = -1;
++   if (neo < 0) {
++      neo = sceKernelIsNeoMode() == 1;
++      if (neo)
++         fprintf(stderr, "radv/ps4: Pro mode: 4 shader engines, 36 CUs, 16 render backends, raster config "
++                         "0x16000012/0x2a\n");
++   }
++   return neo;
++}
++
+ int
+ ac_drm_query_gpu_info(ac_drm_device *dev, struct amdgpu_gpu_info *info)
+ {
+    ac_ps4_gpu_info(info);
++   if (ac_ps4_neo()) {
++      info->num_shader_engines = 4;
++      info->rb_pipes = 16;
++      info->enabled_rb_pipes_mask = 0xffff;
++      info->cu_bitmap[2][0] = 0x1ff;
++      info->cu_bitmap[3][0] = 0x1ff;
++   }
+    return 0;
+ }
+ 
+ int
+ ac_drm_query_info(ac_drm_device *dev, unsigned info_id, unsigned size, void *value)
+ {
++   if (info_id == AMDGPU_INFO_DEV_INFO && ac_ps4_neo()) {
++      struct drm_amdgpu_info_device d;
++      ac_ps4_dev_info(&d, dev->va_start);
++      d.num_shader_engines = 4;
++      d.cu_active_number = 36;
++      d.cu_bitmap[2][0] = 0x1ff;
++      d.cu_bitmap[3][0] = 0x1ff;
++      d.num_rb_pipes = 16;
++      d.enabled_rb_pipes_mask = 0xffff;
++      memset(value, 0, size);
++      memcpy(value, &d, MIN2(size, sizeof(d)));
++      return 0;
++   }
+    return ac_ps4_query_info(info_id, size, value, dev->va_start);
+ }
+ 
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index 4fcbde3..d993e9f 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -9,6 +9,13 @@
+  */
+ 
+ #include "radv_cmd_buffer.h"
++
++#ifdef __PS4__
++int ac_ps4_neo(void);
++#define radv_ps4_pro() ac_ps4_neo()
++#else
++#define radv_ps4_pro() 0
++#endif
+ #include "meta/radv_meta.h"
+ #include "ac_formats.h"
+ #include "ac_shader_util.h"
+@@ -7054,6 +7061,9 @@ radv_get_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_d
+       /* Hawaii hangs if instancing is enabled and WD_SWITCH_ON_EOP is 0.
+        * We don't know that for indirect drawing, so treat it as
+        * always problematic. */
++      if (radv_ps4_pro() && (instanced_draw || indirect_draw))
++         wd_switch_on_eop = true;
++
+       if (gpu_info->family == CHIP_HAWAII) {
+          if (instanced_draw || indirect_draw)
+             wd_switch_on_eop = true;
+@@ -7088,7 +7098,7 @@ radv_get_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_d
+ 
+       /* Required by Hawaii and, for some special cases, by GFX8. */
+       if (ia_switch_on_eoi &&
+-          (gpu_info->family == CHIP_HAWAII ||
++          (gpu_info->family == CHIP_HAWAII || radv_ps4_pro() ||
+            (gpu_info->gfx_level == GFX8 &&
+             /* max primgroup in wave is always 2 - leave this for documentation */
+             (radv_cmdbuf_has_stage(cmd_buffer, MESA_SHADER_GEOMETRY) || max_primgroup_in_wave != 2))))
+@@ -7110,7 +7120,7 @@ radv_get_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_d
+        * The hw doc says all multi-SE chips are affected, but amdgpu-pro Vulkan
+        * only applies it to Hawaii. Do what amdgpu-pro Vulkan does.
+        */
+-      if (gpu_info->family == CHIP_HAWAII && ia_switch_on_eoi) {
++      if ((gpu_info->family == CHIP_HAWAII || radv_ps4_pro()) && ia_switch_on_eoi) {
+          bool set_vgt_flush = indirect_draw;
+          if (!set_vgt_flush && instanced_draw) {
+             uint32_t num_prims = radv_prims_for_vertices(&prim_vertex_count, draw_vertex_count);
+@@ -7160,6 +7170,10 @@ radv_emit_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_
+       if (gpu_info->gfx_level == GFX9) {
+          radeon_set_uconfig_reg_idx(&pdev->info, R_030960_IA_MULTI_VGT_PARAM, 4, ia_multi_vgt_param);
+       } else if (gpu_info->gfx_level >= GFX7) {
++         /* PS4 Pro in Pro mode: with 4 engines the GPU uses the uconfig copy, which Sony's Pro mode init writes
++          * (shadPS4 InitSequence350Neo; PS4 Multiboot 0004-gladius-4se-ia-multi-vgt-param). Without it draws hang. */
++         if (radv_ps4_pro())
++            radeon_set_uconfig_reg_idx(&pdev->info, R_030960_IA_MULTI_VGT_PARAM, 4, ia_multi_vgt_param);
+          radeon_set_context_reg_idx(R_028AA8_IA_MULTI_VGT_PARAM, 1, ia_multi_vgt_param);
+       } else {
+          radeon_set_context_reg(R_028AA8_IA_MULTI_VGT_PARAM, ia_multi_vgt_param);
+@@ -13146,7 +13160,8 @@ radv_after_draw(struct radv_cmd_buffer *cmd_buffer, bool dgc)
+     * It must be done after drawing.
+     */
+    if (radv_is_streamout_enabled(cmd_buffer) &&
+-       (gpu_info->family == CHIP_HAWAII || gpu_info->family == CHIP_TONGA || gpu_info->family == CHIP_FIJI)) {
++       (gpu_info->family == CHIP_HAWAII || radv_ps4_pro() || gpu_info->family == CHIP_TONGA ||
++        gpu_info->family == CHIP_FIJI)) {
+       cmd_buffer->state.flush_bits |= RADV_CMD_FLAG_VGT_STREAMOUT_SYNC;
+    }
+ 
+-- 
+2.54.0.windows.1
+

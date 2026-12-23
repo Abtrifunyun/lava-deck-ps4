@@ -1,0 +1,13 @@
+name=Lava Lamp
+about=A lava lamp that really flows. Wax heats up in the pool at the bottom, swells into plumes and teardrops that break away and rise, then cools, slumps and sinks back to melt into the pool again.
+background=#130b1d
+panel=#20142f
+tile=#3a2852
+text=#f4ecf8
+soft=#d8cbe2
+dim=#ab9bbb
+accent=#ff6cae
+motion=lava
+color1=#ff5aa0
+color2=#ff9a3a
+strength=88

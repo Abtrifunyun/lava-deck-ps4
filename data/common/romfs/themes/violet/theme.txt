@@ -1,0 +1,7 @@
+name=Violet
+about=Drift slowly through a violet nebula. Clouds of smoke open up and slide past you, lit from behind by a far-off glow, while stars stream by at different depths. The calm one, and the look Lava Deck started with.
+accent=#aa6eff
+motion=smoke
+color1=#b27aff
+color2=#5a2ea8
+strength=88

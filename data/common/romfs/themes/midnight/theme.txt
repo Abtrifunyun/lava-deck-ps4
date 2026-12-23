@@ -1,0 +1,13 @@
+name=Midnight
+about=A city at night through a rain-streaked window. Beads of water cling to the glass and slide down in fits and starts, bending the blurred street lights behind them.
+background=#0a101c
+panel=#121b2d
+tile=#203049
+text=#e8eef8
+soft=#bccadf
+dim=#8395b0
+accent=#5ab4ff
+motion=rain
+color1=#ffb45a
+color2=#5ab4ff
+strength=90

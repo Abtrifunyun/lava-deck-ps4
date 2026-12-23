@@ -1,0 +1,137 @@
+From c093321c95900fc6dfe0e1186a887d50ae153a6a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 01:43:16 -0600
+Subject: [PATCH] PS4: GPU address windows below 64 GiB for apps with a small
+ direct memory budget; mapping step marker
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/amd/common/ac_ps4_drm.c | 42 ++++++++++++++++++++++++++++---------
+ 1 file changed, 32 insertions(+), 10 deletions(-)
+
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index c616944..bc27cfb 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -80,6 +80,11 @@ int sceKernelVirtualQuery(const void *addr, int flags, struct ps4_vq_info *info,
+ #define PS4_VA32_SIZE 0x0100000000ull
+ #define PS4_VA_HINT 0x4000000000ull /* search from 256 GiB */
+ #define PS4_GPU_VA_LIMIT 0x10000000000ull
++#define PS4_SMALL_BUDGET (2ull << 30)
++#define PS4_VA_LOW_HINT 0x0400000000ull
++#define PS4_VA_LOW_LIMIT 0x0ff0000000ull
++static uint64_t ps4_va_size = PS4_VA_SIZE;
++volatile int ac_ps4_step;
+ 
+ /* The tiling tables and the rest the queries answer: ac_ps4_info.h (shared with the PC build
+  * that fills the shader cache) */
+@@ -375,7 +380,7 @@ ps4_ib_addr(void *data, uint64_t addr, struct ac_addr_info *info)
+ {
+    ac_drm_device *dev = data;
+    memset(info, 0, sizeof(*info));
+-   const bool in_window = (addr >= dev->va_start && addr < dev->va_start + PS4_VA_SIZE) ||
++   const bool in_window = (addr >= dev->va_start && addr < dev->va_start + ps4_va_size) ||
+                           (addr >= dev->va32_start && addr < dev->va32_start + PS4_VA32_SIZE);
+    if (in_window) {
+       info->cpu_addr = (void *)(uintptr_t)addr;
+@@ -1177,11 +1182,11 @@ ps4_map_new(size_t size, int type, int prot, off_t *phys_out)
+ 
+ /* Reserves a free range of the address space (kernel's choice, `align` aligned). */
+ static uint64_t
+-ps4_reserve_window(uint64_t size, uint64_t align)
++ps4_reserve_window(uint64_t size, uint64_t align, uint64_t hint, uint64_t limit)
+ {
+-   void *a = (void *)(uintptr_t)PS4_VA_HINT;
++   void *a = (void *)(uintptr_t)hint;
+    int r = sceKernelReserveVirtualRange(&a, size, 0, align);
+-   if (r || !a || (uint64_t)(uintptr_t)a + size > PS4_GPU_VA_LIMIT) {
++   if (r || !a || (uint64_t)(uintptr_t)a + size > limit) {
+       ps4_log("radv/ps4: reserving %#llx bytes failed (%#x, %p)\n", (unsigned long long)size, r, a);
+       return 0;
+    }
+@@ -1247,16 +1252,26 @@ ps4_device_create(int fd, bool is_virtio, uint32_t *major_version, uint32_t *min
+ 
+    if (!ps4_load_gnm(dev))
+       goto fail;
+-   dev->va_start = ps4_reserve_window(PS4_VA_SIZE, 0x200000);
++   uint64_t hint = PS4_VA_HINT, limit = PS4_GPU_VA_LIMIT;
++   if (sceKernelGetDirectMemorySize() < PS4_SMALL_BUDGET) {
++      hint = PS4_VA_LOW_HINT;
++      limit = PS4_VA_LOW_LIMIT;
++      ps4_va_size = PS4_VA_SIZE / 4;
++      ps4_log("radv/ps4: small direct memory budget (%llu MiB): GPU address windows between %#llx and %#llx\n",
++              (unsigned long long)(sceKernelGetDirectMemorySize() >> 20), (unsigned long long)hint,
++              (unsigned long long)limit);
++   }
++   dev->va_start = ps4_reserve_window(ps4_va_size, 0x200000, hint, limit);
+    /* The kernel rejects a 4 GiB alignment (EINVAL): reserve twice the size and use the 4 GiB
+     * aligned half inside it (the rest stays reserved, unused). */
+-   const uint64_t va32_range = ps4_reserve_window(PS4_VA32_SIZE * 2, 0x200000);
++   const uint64_t va32_range = ps4_reserve_window(PS4_VA32_SIZE * 2, 0x200000, hint, limit);
+    dev->va32_start = va32_range ? align64(va32_range, PS4_VA32_SIZE) : 0;
+    if (!dev->va_start || !dev->va32_start)
+       goto fail;
+-   ps4_log("radv/ps4: GPU address windows %#llx (16 GiB), %#llx (32-bit)\n",
+-           (unsigned long long)dev->va_start, (unsigned long long)dev->va32_start);
+-   util_vma_heap_init(&dev->va_heap, dev->va_start, PS4_VA_SIZE);
++   ps4_log("radv/ps4: GPU address windows %#llx (%llu GiB), %#llx (32-bit)\n",
++           (unsigned long long)dev->va_start, (unsigned long long)(ps4_va_size >> 30),
++           (unsigned long long)dev->va32_start);
++   util_vma_heap_init(&dev->va_heap, dev->va_start, ps4_va_size);
+    util_vma_heap_init(&dev->va32_heap, dev->va32_start, PS4_VA32_SIZE);
+ 
+    off_t page_phys = -1;
+@@ -1695,6 +1710,7 @@ ps4_va_op(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size
+ 
+    switch (ops) {
+    case AMDGPU_VA_OP_MAP: {
++      ac_ps4_step = 1;
+       struct amdgpu_bo *b = ps4_bo(dev, bo_handle);
+       if (!b || offset + size > b->size) {
+          ps4_log("radv/ps4: map of bo %u (+%#llx, %#llx bytes) out of range\n", bo_handle,
+@@ -1735,7 +1751,9 @@ ps4_va_op(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size
+       /* The whole buffer: map its overflow tail too. */
+       const bool whole = offset == 0 && size == b->size && !b->cpu;
+       const uint64_t map_size = whole ? size + PS4_TAIL : size;
++      ac_ps4_step = 2;
+       ps4_check_va_free(addr, map_size, "map");
++      ac_ps4_step = 3;
+       /* GPU read-only when RADV asks for it (command buffers), as amdgpu enforces on Linux: there
+        * a stray GPU write into one is dropped, here it would land. */
+       const bool gpu_ro = flags && !(flags & AMDGPU_VM_PAGE_WRITEABLE);
+@@ -1745,9 +1763,11 @@ ps4_va_op(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size
+             ps4_log("radv/ps4: bo %u mapped GPU read-only at %#llx\n", b->handle,
+                     (unsigned long long)addr);
+       }
++      ac_ps4_step = 4;
+       int r = sceKernelMapDirectMemory(&a, map_size,
+                                        PS4_PROT_CPU_RW | (gpu_ro ? PS4_PROT_GPU_READ : PS4_PROT_GPU_RW),
+                                        PS4_MAP_FIXED, b->phys + offset, PS4_PAGE);
++      ac_ps4_step = 5;
+       /* write-combined memory: no stale cached lines of an earlier owner (see ps4_flush_cpu_cache) */
+       if (!r && whole && a == (void *)(uintptr_t)addr && b->write_combined)
+          ps4_flush_cpu_cache(a, map_size);
+@@ -1767,9 +1787,11 @@ ps4_va_op(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size
+          b->last_va = addr;
+          b->gpu_ro = gpu_ro;
+       }
++      ac_ps4_step = 6;
+       ps4_record(dev, 'M', b, addr, size);
+       PS4_VERBOSE("radv/ps4: map bo %u +%#llx at %#llx (%#llx bytes)\n", b->handle,
+                   (unsigned long long)offset, (unsigned long long)addr, (unsigned long long)size);
++      ac_ps4_step = 7;
+       return 0;
+    }
+    case AMDGPU_VA_OP_UNMAP:
+@@ -2040,7 +2062,7 @@ ac_drm_va_range_query(ac_drm_device *dev, enum amdgpu_gpu_va_range type, uint64_
+                       uint64_t *end)
+ {
+    *start = dev->va_start;
+-   *end = dev->va_start + PS4_VA_SIZE;
++   *end = dev->va_start + ps4_va_size;
+    return 0;
+ }
+ 
+-- 
+2.54.0.windows.1
+

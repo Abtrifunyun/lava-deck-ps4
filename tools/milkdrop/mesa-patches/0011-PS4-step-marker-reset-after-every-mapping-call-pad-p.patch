@@ -1,0 +1,130 @@
+From bbbb51d376f48baa55432ea9b3b0a4388eaa37dc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 10:30:27 -0600
+Subject: [PATCH] PS4: step marker reset after every mapping call, pad-page
+ steps; diagnostics check the real GPU windows; hold back a quarter of the
+ window
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/amd/common/ac_ps4_drm.c | 37 +++++++++++++++++++++++++------------
+ 1 file changed, 25 insertions(+), 12 deletions(-)
+
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index bc27cfb..2fd85d5 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -375,13 +375,19 @@ ps4_check_overlaps(ac_drm_device *dev, FILE *f)
+    fprintf(f, "  %u physical overlaps among %u buffer handles\n", found, dev->num_bos);
+ }
+ 
++static bool
++ps4_in_windows(const ac_drm_device *dev, uint64_t va)
++{
++   return (va >= dev->va_start && va < dev->va_start + ps4_va_size) ||
++          (va >= dev->va32_start && va < dev->va32_start + PS4_VA32_SIZE);
++}
++
+ static void
+ ps4_ib_addr(void *data, uint64_t addr, struct ac_addr_info *info)
+ {
+    ac_drm_device *dev = data;
+    memset(info, 0, sizeof(*info));
+-   const bool in_window = (addr >= dev->va_start && addr < dev->va_start + ps4_va_size) ||
+-                          (addr >= dev->va32_start && addr < dev->va32_start + PS4_VA32_SIZE);
++   const bool in_window = ps4_in_windows(dev, addr);
+    if (in_window) {
+       info->cpu_addr = (void *)(uintptr_t)addr;
+       info->valid = true;
+@@ -964,7 +970,7 @@ ps4_record_descriptors(void *const *dcb, const uint32_t *dcb_sizes, unsigned num
+    simple_mtx_lock(&dev->lock);
+    for (unsigned q = 0; q < queued && num_done < ARRAY_SIZE(done); q++) {
+       const uint64_t ptr = queue[q] & ~3ull;
+-      if (ptr < 0x4000000000ull || ptr >= PS4_GPU_VA_LIMIT)
++      if (!ps4_in_windows(dev, ptr))
+          continue;
+       bool seen = false;
+       for (unsigned d = 0; d < num_done && !seen; d++)
+@@ -990,7 +996,7 @@ ps4_record_descriptors(void *const *dcb, const uint32_t *dcb_sizes, unsigned num
+    /* the shaders' code, to code.bin: each address once, again when its first 16 bytes change */
+    for (unsigned c = 0; c < ps4_code_count; c++) {
+       const uint64_t ptr = ps4_code_va[c];
+-      if (ptr < 0x4000000000ull || ptr >= PS4_GPU_VA_LIMIT)
++      if (!ps4_in_windows(dev, ptr))
+          continue;
+       struct amdgpu_bo *t = ps4_bo_at(dev, ptr);
+       if (!t)
+@@ -1739,9 +1745,11 @@ ps4_va_op(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size
+          if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), PS4_PAGE, PS4_PAGE,
+                                            PS4_WB_ONION, &pad))
+             return -ENOMEM;
+-         if (sceKernelMapDirectMemory(&a, PS4_PAGE, PS4_PROT_CPU_RW | PS4_PROT_GPU_RW,
+-                                      PS4_MAP_FIXED, pad, PS4_PAGE) ||
+-             a != (void *)(uintptr_t)addr) {
++         ac_ps4_step = 8;
++         const int pad_r = sceKernelMapDirectMemory(&a, PS4_PAGE, PS4_PROT_CPU_RW | PS4_PROT_GPU_RW,
++                                                    PS4_MAP_FIXED, pad, PS4_PAGE);
++         ac_ps4_step = 9;
++         if (pad_r || a != (void *)(uintptr_t)addr) {
+             sceKernelReleaseDirectMemory(pad, PS4_PAGE);
+             return -ENOMEM;
+          }
+@@ -1842,14 +1850,18 @@ int
+ ac_drm_bo_va_op(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size,
+                 uint64_t addr, uint64_t flags, uint32_t ops)
+ {
+-   return ps4_va_op(dev, bo_handle, offset, size, addr, 0, ops);
++   const int r = ps4_va_op(dev, bo_handle, offset, size, addr, 0, ops);
++   ac_ps4_step = 0;
++   return r;
+ }
+ 
+ int
+ ac_drm_bo_va_op_raw(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size,
+                     uint64_t addr, uint64_t flags, uint32_t ops)
+ {
+-   return ps4_va_op(dev, bo_handle, offset, size, addr, flags, ops);
++   const int r = ps4_va_op(dev, bo_handle, offset, size, addr, flags, ops);
++   ac_ps4_step = 0;
++   return r;
+ }
+ 
+ static int ps4_timeline_signal(struct util_sync_provider *p, const uint32_t *handles,
+@@ -1862,6 +1874,7 @@ ac_drm_bo_va_op_raw2(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, ui
+                      uint32_t num_syncobj_handles)
+ {
+    int r = ps4_va_op(dev, bo_handle, offset, size, addr, flags, ops);
++   ac_ps4_step = 0;
+    /* Mapping is synchronous: signal the VM timeline point right away. */
+    if (!r && vm_timeline_syncobj_out)
+       ps4_timeline_signal(&dev->p, &vm_timeline_syncobj_out, &vm_timeline_point, 1);
+@@ -1989,7 +2002,7 @@ ps4_do_va_free(amdgpu_va_handle va)
+    ps4_va_held[w].items[(ps4_va_held[w].head + ps4_va_held[w].count) % ps4_va_held[w].cap] = va;
+    ps4_va_held[w].count++;
+    ps4_va_held[w].bytes += va->size;
+-   ps4_va_release_held(w, w ? PS4_VA32_HOLD : PS4_VA_HOLD);
++   ps4_va_release_held(w, w ? PS4_VA32_HOLD : ps4_va_size / 4);
+    simple_mtx_unlock(&ps4_va_lock);
+ }
+ 
+@@ -2276,7 +2289,7 @@ ps4_note_released(uint32_t handle, uint64_t va, uint64_t size, uint64_t seq)
+ static const struct ps4_released_range *
+ ps4_stale_at(ac_drm_device *dev, uint64_t va)
+ {
+-   if (va < 0x4000000000ull || va >= PS4_GPU_VA_LIMIT)
++   if (!ps4_in_windows(dev, va))
+       return NULL;
+    const struct ps4_released_range *hit = NULL;
+    const unsigned n = MIN2(ps4_num_released, ARRAY_SIZE(ps4_released));
+@@ -2359,7 +2372,7 @@ ps4_user_data_stale(ac_drm_device *dev, const uint32_t *ud, unsigned count, uint
+             *addr = ptr;
+             return r;
+          }
+-         if (ptr >= 0x4000000000ull && ptr < PS4_GPU_VA_LIMIT && (r = ps4_set_stale(dev, ptr, epoch, addr))) {
++         if (ps4_in_windows(dev, ptr) && (r = ps4_set_stale(dev, ptr, epoch, addr))) {
+             *where = 0x100 + u;
+             return r;
+          }
+-- 
+2.54.0.windows.1
+
