@@ -37,7 +37,8 @@ void ListPage::showHints(const std::string &cross) {
                              : onHeart ? std::string(app->getPlayer().getFavorites().has(songPath())
                                                      ? "Cross: Remove from favorites" : "Cross: Add to favorites") +
                                          "     Left: Back     Right: Controls"
-                                       : enter + "Circle: Back     Left: Menu     Right: " +
+                                       : enter + (songPath().empty() ? "" : "Triangle: Playlists     ") +
+                                         "Circle: Back     Left: Menu     Right: " +
                                          (songPath().empty() ? "Controls" : "Favorite, then controls"));
 }
 
@@ -75,6 +76,10 @@ bool ListPage::handleSides(unsigned int pressed, unsigned int held) {
     if ((pressed & Input::Key::Up) && isAtTop() && !onHeart) {
         playing->focusTop();
         redraw();
+        return true;
+    }
+    if ((pressed & Input::Key::Fire4) && !songPath().empty()) {
+        app->getMenu()->chooseFor(songPath());
         return true;
     }
     if (pressed & Input::Key::Left) {

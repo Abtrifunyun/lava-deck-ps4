@@ -48,9 +48,13 @@ bool isInBackground() { return stageAway; }
 
 const char *packageId() { return "LAVA00000"; }
 
+void showNotice(const char *text) { printf("NOTICE %s\n", text); }
+
 extern "C" {
 
 int scInit(const char *, const char *) { return 0; }
+
+int scPlayerRunning(void) { return getenv("STAGE_SHELL_PLAYING") != nullptr; }
 
 int scOpen(char *what, size_t size) {
     snprintf(what, size, "pretend shell");

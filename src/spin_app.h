@@ -10,6 +10,8 @@
 #include "page.h"
 #include "picture_size.h"
 #include "player.h"
+#include "playlist_menu.h"
+#include "playlists.h"
 #include "sorting.h"
 #include "themes.h"
 
@@ -71,6 +73,10 @@ public:
 
     NavRail *getRail() { return rail; }
 
+    Playlists &getPlaylists() { return playlists; }
+
+    PlaylistMenu *getMenu() { return menu; }
+
 protected:
     void onUpdate() override;
 
@@ -98,11 +104,13 @@ private:
     Covers *covers = nullptr;
     CoverSearch *coverSearch = nullptr;
     HomePlayer homePlayer;
+    Playlists playlists;
+    PlaylistMenu *menu = nullptr;
     Themes *themes = nullptr;
     Backdrop *backdrop = nullptr;
     KeepPicture *keep = nullptr;
     NavRail *rail = nullptr;
-    Screen *visuals = nullptr, *library = nullptr, *songs = nullptr, *favorites = nullptr, *files = nullptr, *themesPage = nullptr, *settings = nullptr, *sync = nullptr, *about = nullptr;
+    Screen *visuals = nullptr, *search = nullptr, *playlistsPage = nullptr, *library = nullptr, *songs = nullptr, *favorites = nullptr, *files = nullptr, *themesPage = nullptr, *settings = nullptr, *sync = nullptr, *about = nullptr;
     Screen *screen = nullptr;
     NavRail::Item lastList = NavRail::Item::Library;
     unsigned int oldKeys = 0, oldButtons = 0;

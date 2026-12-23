@@ -1,5 +1,6 @@
 #include "player.h"
 #include "eq_presets.h"
+#include "sound_out.h"
 #include "milkdrop.h"
 #include "mpv_audio.h"
 #include "ps4_kit.h"
@@ -196,6 +197,13 @@ bool Player::toggleFavorite(const std::string &path) {
     return added;
 }
 
+void Player::reloadFavorites() {
+    if (favorites.reload()) {
+        listVersion++;
+        printf("Player: favorites changed on the home screen, now %d\n", favorites.count());
+    }
+}
+
 void Player::step(int by) {
     if (queue.empty()) {
         return;
@@ -227,18 +235,13 @@ void Player::togglePause() {
 
 void Player::setVolume(int percent) {
     volume = std::max(0, std::min(100, percent));
-    audio->setVolume(volume);
+    SoundOut::setVolume(volume);
 }
 
 void Player::setAudio(int eqPreset, bool level) {
     eq = eqPreset >= 0 && eqPreset < EQ_PRESET_COUNT ? eqPreset : 0;
     leveling = level;
-    std::string filter = EQ_FILTERS[eq];
-    if (leveling) {
-        filter += filter.empty() ? "" : ",";
-        filter += EQ_LEVELING_FILTER;
-    }
-    audio->setAudioFilter(filter);
+    SoundOut::set(eq, leveling);
     printf("Player: equalizer %s, leveling %s\n", EQ_NAMES[eq], leveling ? "on" : "off");
 }
 
@@ -732,7 +735,7 @@ void Player::startTest() {
     testFailed = false;
     testTries = 0;
     beeps = 0;
-    audio->setVolume(std::max(volume, TEST_VOLUME));
+    SoundOut::setVolume(std::max(volume, TEST_VOLUME));
     feed.close();
     loadTest();
 }
@@ -749,7 +752,7 @@ void Player::stopTest() {
         return;
     }
     testing = false;
-    audio->setVolume(volume);
+    SoundOut::setVolume(volume);
     printf("Player: sync set to %s, %s%s, after %d beeps\n", sync.outputName(), sync.text().c_str(),
            sync.save() ? "" : " (not saved)", beeps);
     pauseWhenLoaded = resumePaused;

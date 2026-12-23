@@ -1,4 +1,5 @@
 #include "../../../src/mpv_audio.h"
+#include "../../../src/sound_out.h"
 #include "stage.h"
 
 #include <cmath>
@@ -77,8 +78,11 @@ int MpvAudio::resume() {
     return 0;
 }
 
-void MpvAudio::setVolume(int) {}
-void MpvAudio::setAudioFilter(const std::string &filter) { printf("MpvAudio::setAudioFilter(%s)\n", filter.c_str()); }
+static float stageGain = 1;
+void SoundOut::set(int eq, bool leveling) { printf("SoundOut::set(%d, %d)\n", eq, leveling); }
+void SoundOut::setVolume(int) {}
+float SoundOut::getGain() { return stageGain; }
+void SoundOut::setGain(float gain) { stageGain = gain; }
 int MpvAudio::stop() {
     if (playing) events.push_back({MPV_EVENT_END_FILE, MPV_END_FILE_REASON_STOP, 0, entry});
     playing = false;

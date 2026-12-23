@@ -17,13 +17,4 @@ static const float g_eqCoeffs[EQ_PRESETS][EQ_BANDS][5] = {
 
 static const char* const g_eqNames[EQ_PRESETS] = {"Flat", "Bass boost", "Treble boost", "Bass + treble", "Vocal", "Warm"};
 
-static const char* const g_eqFilters[EQ_PRESETS] = {
-    "",  // Flat
-    "bass=g=6:f=100,equalizer=f=350:width_type=q:width=1:g=2",  // Bass boost
-    "equalizer=f=3000:width_type=q:width=1:g=2,treble=g=6:f=10000",  // Treble boost
-    "bass=g=5:f=100,treble=g=4:f=10000",  // Bass + treble
-    "bass=g=-2:f=100,equalizer=f=3000:width_type=q:width=1:g=4,treble=g=1:f=10000",  // Vocal
-    "bass=g=3:f=100,equalizer=f=350:width_type=q:width=1:g=1,equalizer=f=3000:width_type=q:width=1:g=-1,treble=g=-2:f=10000",  // Warm
-};
-
 #endif

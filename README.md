@@ -3,8 +3,8 @@
 A music player for PS4 consoles running [GoldHEN](https://github.com/GoldHEN/GoldHEN), with the real
 **MilkDrop** visualizer moving to your music at 1080p and about 60 frames per second.
 
-Version 1.39, in development. The visuals, the library, folders and playback have been used on a real PS4 Pro.
-Music on the home screen is new. It has been tested on one PS4 Pro with firmware 13.52, in a test build.
+Version 1.43, used on one PS4 Pro with firmware 13.52. Other models and firmware versions have not been tried, and
+[Known limits](#known-limits) lists what else hasn't.
 
 There are two apps from the same code. **Lava Deck** is for the PS4 and PS4 Slim. **Lava Deck Pro** (build with
 `-DLAVA_PRO=ON`) runs in PS4 Pro mode and uses the Pro's whole graphics chip. They share your settings and music.
@@ -12,6 +12,8 @@ There are two apps from the same code. **Lava Deck** is for the PS4 and PS4 Slim
 ![Library](screens/library.png)
 
 ![Visuals](screens/visuals.png)
+
+![Search](screens/search.png)
 
 > **Flashing lights:** many of the visuals flash and move quickly. Please don't use them if you or someone
 > watching is sensitive to that.
@@ -23,14 +25,19 @@ There are two apps from the same code. **Lava Deck** is for the PS4 and PS4 Slim
 - **Library** sorted from the tags in your songs: artists, albums or folders. A folder of mixed artists can
   stay together.
 - **Sorting** by name, year, artist, album, title, track order or recently added. Each list remembers its own.
+- **Search** by song, artist or album. Results appear as you type, and accents and apostrophes don't matter.
+- **Playlists**: press Triangle on any song to put it in one or take it out. They are plain `.m3u8` files in
+  `/data/spin/playlists`.
 - **Favorite songs** get their own page. Every song has a heart next to it, and so does the player.
 - **Shuffle** plays every song in the list once, in random order, before any repeat.
 - **Files** for browsing USB drives and the console's storage folder by folder.
 - **Album covers** from your songs, from pictures in their folders, and, only when you ask, from
   [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org).
 - **Themes** for the menus, some with a slow moving background.
-- **Music on the home screen**: the song goes on when you leave the app. A small player is loaded into the PS4's own
-  menu for this. Turn it off with **Settings > Keep playing when you leave**.
+- **Music on the home screen**: the song goes on when you leave the app. The PS4's quick menu gets a Now Playing
+  entry with the controls, your queue, your favorites and your albums. A small player is loaded into the PS4's own menu for
+  this. It isn't loaded when **Settings > Keep playing when you leave** is off.
+- **Equalizer** with six settings, and **volume leveling** that raises quiet songs and never turns a loud one down.
 - **Volume** for the app itself, so other apps keep theirs.
 - **Sync setting** for speakers that play late, such as Bluetooth.
 - **Formats**: FLAC, MP3, M4A/AAC, OGG, Opus, WAV, WMA, AIFF, APE and WavPack, through
@@ -60,6 +67,7 @@ back.
 | Sticks | Move | Steer the visual: left stick pushes it, right stick zooms and spins it |
 | Cross | Press | Open the controls |
 | Circle | Back | Back to the menus |
+| Triangle | Playlists, on a song | Keep the bar on the screen |
 
 From a list, **Left** opens the side menu and **Right** goes to the song's heart and then the player. L2 and R2 skip a
 page in long lists.
@@ -68,13 +76,13 @@ page in long lists.
 
 - The part that plays on the home screen runs inside the PS4's own menu, so a fault there can crash the menu. A restart
   of the PS4 clears it. A new version of that part also needs a restart.
-- Music on the home screen is louder than in the app.
-- The controls and lists in the PS4's quick menu are unfinished, and off in a normal build.
+- Music on the home screen has not been tried while a game is running.
+- The quick menu's entry stands in for Spotify's. A real Spotify app has not been tried next to it.
 - Playing from a USB drive has not been tried on a console yet. `/data/Music` has.
-- Downloading covers has only been tried on a PC. Covers inside songs and folders don't need it.
+- Downloading covers needs songs with artist and album tags. Covers inside songs and folders don't need it.
 - Memory use grows slowly while visuals change, by very roughly 200 MB an hour. Restart the app if you leave
   it running all day.
-- There are no playlists, and no search.
+- Songs in a playlist can't be moved around yet.
 - MusicBrainz is asked only when you press **Get missing covers**. It is sent the album, artist and song names
   of albums without a cover.
 

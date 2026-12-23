@@ -106,6 +106,8 @@ public:
 
     bool toggleFavorite(const std::string &path);
 
+    void reloadFavorites();
+
     const FavoriteSongs &getFavorites() const { return favorites; }
 
     bool isFavoritePlaying() const { return !playingPath.empty() && favorites.has(playingPath); }

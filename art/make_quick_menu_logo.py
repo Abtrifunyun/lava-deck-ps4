@@ -1,4 +1,4 @@
-"""The Lava Deck wordmark for the quick menu's music panel, 208 x 80 (shown at 104 x 40)."""
+"""The Lava Deck wordmark for the quick menu's music panel, 208 x 80 (shown at 104 x 40), and as bytes for the plugin."""
 import os
 import sys
 
@@ -6,6 +6,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROMFS = os.path.join(HERE, "..", "data")
+HEADER = os.path.join(HERE, "..", "third_party", "shell-companion", "ps4", "mcw", "logo.h")
 SCALE = 4
 WIDTH, HEIGHT = 208, 80
 STROKE = 3
@@ -38,6 +39,13 @@ def main(out):
     canvas.alpha_composite(text)
     canvas.resize((WIDTH, HEIGHT), Image.LANCZOS).save(out)
     print("wrote", os.path.normpath(out))
+    with open(out, "rb") as f:
+        data = f.read()
+    with open(HEADER, "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"// Made by art/make_quick_menu_logo.py. Do not edit.\nstatic const uint8_t LOGO[{len(data)}] = {{\n")
+        for i in range(0, len(data), 24):
+            f.write("    " + ",".join(str(b) for b in data[i:i + 24]) + ",\n")
+        f.write("};\n")
 
 
 if __name__ == "__main__":

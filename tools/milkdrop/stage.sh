@@ -5,7 +5,7 @@ C2D=$P/libcross2d; CI="$C2D/include"
 DEF="-D__PS4__ -DPS4_MESA -D__SDL2__ -D__GL2__ -D__GLES2__ -D__CROSS2D__ -DLIBCONFIG_STATIC -DNO_KEYBOARD -DC2D_SCREEN_WIDTH=1920 -DC2D_SCREEN_HEIGHT=1080 -D__VERSION_MAJOR__=1 -D__VERSION_MINOR__=29 -DKHRONOS_STATIC -DGL_GLES_PROTOTYPES=1 -DPROJECTM_STATIC_DEFINE -DSDL_MAIN_HANDLED -DNDEBUG"
 INC="-include $T/stage/windows_names.h -I$T/stage -I$T/rehearsal -I$M/include -I$M/src/gallium/frontends/ps4 -I$P/third_party/ps4-kit/gpu -I$P/third_party/projectm/src/api/include -I$LAB/projectm/src/api/include -I$CI -I$CI/cross2d/platforms/ps4 -I$CI/cross2d/platforms/posix -I$PAC -I$PAC/freetype2 -I$P/src -I$P/third_party/shell-companion/ps4/client"
 src="$T/stage/stage.cpp $T/stage/fake_sdl.cpp $T/stage/fake_mpv.cpp $T/stage/fake_http.cpp $T/stage/fake_companion.cpp $T/rehearsal/fake_console.cpp $P/third_party/ps4-kit/gpu/ps4_vk_wsi.cpp"
-for f in $P/src/*.cpp; do case $f in */main.cpp|*/mpv_audio.cpp) ;; *) src="$src $f";; esac; done
+for f in $P/src/*.cpp; do case $f in */main.cpp|*/mpv_audio.cpp|*/sound_out.cpp) ;; *) src="$src $f";; esac; done
 for f in $C2D/source/skeleton/*.cpp $C2D/source/skeleton/sfml/*.cpp $C2D/source/widgets/*.cpp $C2D/source/platforms/gl2/*.cpp $C2D/source/platforms/gl2/shaders/c2d-color.cpp $C2D/source/platforms/gl2/shaders/c2d_texture.cpp $C2D/source/platforms/ps4/ps4_clock.cpp $C2D/source/platforms/posix/*.cpp $C2D/source/platforms/sdl2/sdl2_input.cpp $C2D/source/platforms/sdl2/sdl2_mutex.cpp $C2D/source/platforms/sdl2/sdl2_renderer.cpp; do
   case $f in */config.cpp|*/config_group.cpp|*/config_option.cpp|*/configbox.cpp|*/physicsworld.cpp) ;; *) src="$src $f";; esac; done
 jobs=0; : > $O/errors.txt

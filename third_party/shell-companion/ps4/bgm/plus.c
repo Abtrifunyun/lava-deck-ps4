@@ -2,7 +2,7 @@
  * The Music section's "+" (R3, "Add to Your Music") as each app wants it
  * (0.86), inside the player module (bgm.c includes this).
  *
- * The music watch answers the shell's library requests from liked.txt (a
+ * The music watch answers the shell's library requests from the favorites (a
  * path or URL a line) and tells the player of each press (plus_save=<track>,
  * plus_delete=<track>, the library's number). Here:
  *
@@ -19,7 +19,7 @@
  *     other body).
  *   - #plus.contains, a URL template asked when a track begins: a 2xx answer
  *     (whose body holds #plus.match, if given) makes the track saved, any
- *     other answer not, liked.txt kept so, which is what lights the "+".
+ *     other answer not, the favorites kept so, which is what lights the "+".
  *
  * The requests run one at a time on a thread of their own (ScBgmPlus),
  * never holding up the music. Each job is filled in when it is queued, on
@@ -210,11 +210,13 @@ static int plusRequest(const char* method, const char* url, const char* body, co
     return code;
 }
 
-// liked.txt with path in it or not, as the music watch keeps it.
-static void plusLiked(const char* path, int on) {
+// The favorites with a song in them or not, as the music watch keeps them.
+static void plusLiked(const char* song, int on) {
+    char line[MAX_PATH];
+    const char* path = favoriteLine(song, line, sizeof(line));
     char* text;
     size_t mapped;
-    const int64_t len = readMapped(SC_BGM_DIR "/liked.txt", &text, &mapped);
+    const int64_t len = readMapped(FAVORITES, &text, &mapped);
     const size_t pn = strlen(path);
     int had = 0;
     for (int64_t at = 0; at < len;) {
@@ -227,7 +229,7 @@ static void plusLiked(const char* path, int on) {
         if (text) sysUnmap(text, mapped);
         return;
     }
-    const int fd = sysOpen(SC_BGM_DIR "/liked.txt.tmp", SC_O_WRONLY | SC_O_CREAT | SC_O_TRUNC, 0666);
+    const int fd = sysOpen(FAVORITES ".tmp", SC_O_WRONLY | SC_O_CREAT | SC_O_TRUNC, 0666);
     if (fd >= 0) {
         for (int64_t at = 0; at < len;) {
             int64_t end = at;
@@ -243,7 +245,7 @@ static void plusLiked(const char* path, int on) {
             sysWrite(fd, "\n", 1);
         }
         sysClose(fd);
-        sysRename(SC_BGM_DIR "/liked.txt.tmp", SC_BGM_DIR "/liked.txt");
+        sysRename(FAVORITES ".tmp", FAVORITES);
     }
     if (text) sysUnmap(text, mapped);
 }

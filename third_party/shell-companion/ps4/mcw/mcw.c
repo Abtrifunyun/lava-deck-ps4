@@ -34,9 +34,11 @@
 
 #include "../bgm/bgm.h"
 #include "../companion.h"
+#include "../favorites.h"
 #include "../probe/sys.h"
 #include "hde64.h"
 #include "hook.h"
+#include "logo.h"
 
 int sceKernelLoadStartModule(const char* path, size_t args, const void* argp, uint32_t flags,
                              const void* opt, int* res);
@@ -446,8 +448,6 @@ static struct {
     volatile uint32_t volume;  // 0 to 32768, as the quick menu sets it
     volatile uint32_t repeat, shuffle;  // SceMusicCoreRepeatMode, SceMusicCoreShuffle
     volatile uint32_t owed;  // events owed: 1 << type
-    volatile uint64_t sinceMs;  // when we became the core (for the two-phase title)
-    volatile int seen;          // the shell has rendered our entry (asked GetCoreInfo/GetTrackInfo)
     char title[16];
     // The track, under a lock: the watch's thread writes, the shell's read.
     volatile int lock;
@@ -515,29 +515,15 @@ static void fakeRefresh(void) {
             desired[k++] = *p;
         if (!k) memcpy(desired, "CUSA01780", (k = 9));  // Spotify's: the Music section shows us too
         desired[k] = 0;
-        // Decouple test: with stay-core present, never relabel away from Spotify's
-        // CUSA01780, so the shell keeps building the RICH browser panel (it only
-        // builds that for the Spotify core). The card name still reads ours via the
-        // donated AppBrowseItem (GetTitleName), so we get the full browser under our
-        // name instead of the basic transport card. The relabel below is obsolete.
         memcpy(g_ownTitle, desired, k + 1);
-        if (sysExists(SC_BGM_DIR "/stay-core")) { memcpy(desired, "CUSA01780", 10); k = 9; }
-        // Two-phase title: the quick menu only CREATES the music entry for a
-        // title it knows (Spotify, CUSA01780); once it exists it follows a
-        // relabel. So announce CUSA01780 for the first seconds, then switch to
-        // the wanted title (ours) to relabel the entry to Lava Deck.
-        char title[16];
-        const uint64_t nowTitleMs = sysNowUs() / 1000u;
-        if (!memcmp(desired, "CUSA01780", 10) || g_fake.seen ||
-            (g_fake.active && g_fake.sinceMs && nowTitleMs - g_fake.sinceMs >= 6000u)) {
-            memcpy(title, desired, k + 1);
-        } else {
-            memcpy(title, "CUSA01780", 10);
-        }
+        // To the shell the music core stays Spotify's: only for that title does
+        // it build the whole music panel, with the lists. The entry's name, icon
+        // and logo are made the app's own on their way (brandLoad, json 26).
+        static const char title[] = "CUSA01780";
         if (!eq(title, g_fake.title)) {
             // Another title while we are the core: announced again, as a
             // core newly ready (0.34 kept the first).
-            memcpy(g_fake.title, title, k + 1);
+            memcpy(g_fake.title, title, sizeof(title));
             if (g_fake.active) {
                 owe(EV_CORE_READY);
                 owe(EV_TRACK_INFO);
@@ -612,8 +598,6 @@ static void fakeRefresh(void) {
                     g_fake.cover[0] ? g_fake.cover : "no cover file");
             }
             if (!g_fake.active) {
-                g_fake.sinceMs = sysNowUs() / 1000u;
-                g_fake.seen = 0;
                 owe(EV_CORE_READY);
                 say("fake: our player is the music core, as %s", g_fake.title);
             }
@@ -827,13 +811,13 @@ static EbgmReq* ebgmClaim(int64_t id) {
     return r;
 }
 
-// ── "Add to your music" (R3 on the player panel): liked.txt ──────────────────
+// ── "Add to your music" (R3 on the player panel): the app's favorites ────────
 //
 // /v1/ebgm/users/me/library/contains|save|delete/<id>, for the playing track
 // (its id sc<n>, GetSpTrackInfo's): answered here, the track's file kept in
-// liked.txt (one path a line) for an app to read, or taken out of it.
+// the app's favorites (favorites.h), or taken out of them.
 
-#define LIKED SC_BGM_DIR "/liked.txt"
+#define LIKED FAVORITES
 
 // A file whole, into memory mapped for it (its size rounded up, a 0 after
 // it), read until its end (1.51: liked.txt and the ebgm answers were one
@@ -870,7 +854,7 @@ static int64_t readWhole(const char* path, char** out, size_t* mapped) {
     return got;
 }
 
-// liked.txt, read and rewritten by one shell thread at a time (1.51: two
+// The favorites, read and rewritten by one shell thread at a time (1.51: two
 // could share its buffers).
 static volatile int g_likedLock;
 
@@ -890,7 +874,7 @@ static int likedIn(const char* text, int64_t n, const char* file) {
     return 0;
 }
 
-// Whether file is in liked.txt. Under g_likedLock.
+// Whether file is a favorite. Under g_likedLock.
 static int likedHas(const char* file) {
     char* text;
     size_t mapped;
@@ -900,7 +884,7 @@ static int likedHas(const char* file) {
     return has;
 }
 
-// file put in liked.txt (on) or taken out: whether it is in it after.
+// file made a favorite (on) or taken out: whether it is one after.
 // Under g_likedLock. Not rewritten unless read whole and written whole.
 static int likedSet(const char* file, int on) {
     char* text;
@@ -929,7 +913,7 @@ static int likedSet(const char* file, int on) {
     if (text) sysUnmap(text, mapped);
     if (!ok) {
         sysUnlink(LIKED ".tmp");
-        say("ebgm: liked.txt not changed: it could not be written");
+        say("ebgm: the favorites are not changed: they could not be written");
         return had;
     }
     sysRename(LIKED ".tmp", LIKED);
@@ -945,11 +929,12 @@ static int ebgmLibrary(const char* sub, int64_t id) {
     const int save = !memcmp(act, "save/", 5);
     const int del = !memcmp(act, "delete/", 7);
     if (!contains_ && !save && !del) return 0;
-    char file[800];
+    char path[800], line[800];
     lock(&g_fake.lock);
-    fmt(file, sizeof(file), "%s", g_fake.file);
+    fmt(path, sizeof(path), "%s", g_fake.file);
     unlock(&g_fake.lock);
-    if (!file[0]) return 0;
+    if (!path[0]) return 0;
+    const char* file = favoriteLine(path, line, sizeof(line));
     lock(&g_likedLock);
     const int has = save || del ? likedSet(file, save) : likedHas(file);
     unlock(&g_likedLock);
@@ -966,9 +951,11 @@ static int ebgmLibrary(const char* sub, int64_t id) {
     }
     EbgmReq* r = ebgmClaim(id);
     if (!r) return 0;
-    r->len = (uint32_t)fmt(r->body, EBGM_MAX, "{\"contains_in_library\":%s}", has ? "true" : "false");
+    // save and delete: 200 with nothing in it. The shell takes any text for an
+    // error ("Cannot add song to [Your Music]").
+    r->len = contains_ ? (uint32_t)fmt(r->body, EBGM_MAX, "{\"contains_in_library\":%s}", has ? "true" : "false") : 0;
     say("ebgm: library %s for %s: %s", contains_ ? "contains" : save ? "save" : "delete", file,
-        has ? "in liked.txt" : "not in liked.txt");
+        has ? "a favorite" : "not a favorite");
     return 1;
 }
 
@@ -1248,7 +1235,6 @@ static void fakeApply(Frame* f) {
     }
     if (!g_fake.active && !eq(h->name, "PlaySpUri") && !eq(h->name, "LaunchSpCore")) return;
     if (eq(h->name, "GetCoreInfo")) {
-        g_fake.seen = 1;
         uint8_t* p = outBuf(f, 0, (size_t)g_layout.ciSize);
         if (!p) return;
         memset(p, 0, (size_t)g_layout.ciSize);
@@ -1278,7 +1264,6 @@ static void fakeApply(Frame* f) {
         putStr(p, g_layout.psTitle, 10, g_fake.title);
         f->retRax = 0;
     } else if (eq(h->name, "GetTrackInfo")) {
-        g_fake.seen = 1;
         uint8_t* p = outBuf(f, 1, (size_t)g_layout.tiSize);
         if (!p) return;
         memset(p, 0, (size_t)g_layout.tiSize);
@@ -2196,11 +2181,24 @@ static void musicEntryFill(void* menu) {
             fill ? ": filled with the core's" : its ? "" : ": left empty");
 }
 
-// The Music section's pictures under our name (with name-on). Spotify's icon
-// becomes our app's own, its header logo SC_BGM_DIR/logo.png (208 x 80, shown at
-// 104 x 40 as Spotify's is).
+// The Music section's pictures under our name, while our player is the core:
+// Spotify's icon becomes our app's own, its header logo SC_BGM_DIR/logo.png
+// (208 x 80, shown at 104 x 40 as Spotify's is), which is in the module.
 #define BRAND_LOGO SC_BGM_DIR "/logo.png"
 static int g_logoSwapped;
+
+static void brandFile(void) {
+    int fd = sysOpen(BRAND_LOGO, SC_O_RDONLY, 0);
+    const int64_t size = fd >= 0 ? sysSeek(fd, 0, 2) : -1;
+    if (fd >= 0) sysClose(fd);
+    if (size == (int64_t)sizeof(LOGO)) return;
+    fd = sysOpen(BRAND_LOGO ".new", SC_O_WRONLY | SC_O_CREAT | SC_O_TRUNC, 0666);
+    if (fd < 0) return;
+    const int n = sysWrite(fd, LOGO, sizeof(LOGO));
+    sysClose(fd);
+    if (n == (int)sizeof(LOGO)) sysRename(BRAND_LOGO ".new", BRAND_LOGO);
+    else sysUnlink(BRAND_LOGO ".new");
+}
 
 // BEGIN brandIconUri
 // The entry's icon: the shell's URI for Spotify's, made one for title `own`. The
@@ -2216,7 +2214,7 @@ static int brandIconUri(const char* uri, const char* own, char* out, size_t cap)
 // END brandIconUri
 
 static void brandLoad(Frame* f) {
-    if (g_row.ourLoad || !g_row.ready || !sysExists(SC_BGM_DIR "/name-on")) return;
+    if (g_row.ourLoad || !g_row.ready || !g_fake.active) return;
     char uri[256], to[256];
     monoText(f->gpr[1], uri, sizeof(uri));
     void* str = NULL;
@@ -2252,7 +2250,7 @@ static int uiFloat(void* get, void* obj) {
 // one brandLoad saw.
 static void brandPanel(Frame* f) {
     void* panel = (void*)(uintptr_t)f->gpr[0];
-    if (!panel || !g_row.ready || !sysExists(SC_BGM_DIR "/name-on") || !sysExists(BRAND_LOGO)) return;
+    if (!panel || !g_row.ready || !g_fake.active || !sysExists(BRAND_LOGO)) return;
     void* box = monoGet(panel, monoField(g_mono.objectClass(panel), "m_logoImageBox", "logoImageBox"));
     if (!box) {
         say("brand: the panel has no logo box yet");
@@ -2751,12 +2749,12 @@ static void monoLog(Frame* f) {
         // MainMenuPanel.CreateNormalMenuItemList return (this = MainMenuPanel):
         // remember it so we can attach our list when the music card focuses.
         g_uiThread = scePthreadGetthreadid();
-        if (f->seq <= 600) say("browser-diag: CreateNormalMenuItemList fired this=%lx", f->gpr[0]);
+        if (!g_quiet && f->seq <= 600) say("browser-diag: CreateNormalMenuItemList fired this=%lx", f->gpr[0]);
         browserStash((void*)(uintptr_t)f->gpr[0]);
     } else if (h->json == 23) {
         // MainMenuPanel.DisposeSelf: the menu is going away. Drop our handles
         // without touching the (now dying) widget, and forget the stash.
-        if (f->seq <= 600) say("browser-diag: MainMenuPanel.DisposeSelf fired");
+        if (!g_quiet && f->seq <= 600) say("browser-diag: MainMenuPanel.DisposeSelf fired");
         browserTeardown(0);
         if (g_browser.stashMain && g_row.freeHandle) g_row.freeHandle(g_browser.stashMain);
         g_browser.stashMain = 0;
@@ -2764,26 +2762,25 @@ static void monoLog(Frame* f) {
         // MusicAppOptionsPanel.OnPanelFocusChanged(bool onoff): build the list
         // while the music card is focused, remove it when it blurs.
         g_uiThread = scePthreadGetthreadid();
-        if (f->seq <= 600) say("browser-diag: OnPanelFocusChanged onoff=%d this=%lx", (int)(f->gpr[1] & 1), f->gpr[0]);
+        if (!g_quiet && f->seq <= 600) say("browser-diag: OnPanelFocusChanged onoff=%d this=%lx", (int)(f->gpr[1] & 1), f->gpr[0]);
         browserFocus((int)(f->gpr[1] & 1));
     } else if (h->json == 25) {
         // MusicAppOptionsPanel.SetupPanel: diagnostic only, does the card's setup
         // fire when the user lands on the music card? No build here.
-        if (f->seq <= 600) say("browser-diag: MusicAppOptionsPanel.SetupPanel fired this=%lx", f->gpr[0]);
+        if (!g_quiet && f->seq <= 600) say("browser-diag: MusicAppOptionsPanel.SetupPanel fired this=%lx", f->gpr[0]);
     } else if (h->json == 27) {
         brandPanel(f);
     } else if (h->json == 26) {
         // AppBrowseItemMethodExteneder.GetTitleName(item) returned a string in rax.
-        // Log what it is, and (gated by name-on) rename "Spotify" (CUSA01780 = our
-        // faked core) to "Lava Deck" so the real browser shows under our name.
+        // While our player is the core, "Spotify" is our entry: it gets our name.
         char nm[64];
         monoStrAscii((void*)(uintptr_t)f->retRax, nm, sizeof(nm));
-        if (g_nameSaid < 40) {
+        if (!g_quiet && g_nameSaid < 40) {
             say("name-diag: GetTitleName -> \"%s\" (item %lx)", nm, f->gpr[0]);
             g_nameSaid++;
         }
-        if (sysExists(SC_BGM_DIR "/name-on") && eq(nm, "Spotify") && g_row.stringNew && g_row.domain) {
-            void* ls = g_row.stringNew(g_row.domain, "Lava Deck");
+        if (g_fake.active && eq(nm, "Spotify") && g_row.stringNew && g_row.domain) {
+            void* ls = g_row.stringNew(g_row.domain, "Now Playing");
             if (ls) f->retRax = (uint64_t)(uintptr_t)ls;
         }
     }
@@ -3797,6 +3794,7 @@ static void* watchMain(void* arg) {
     g_began = sysNowUs();
     sysMkdir("/user/data/ShellCompanion", 0777);
     sysMkdir(SC_BGM_DIR, 0777);
+    brandFile();
     g_buf[0] = sysMap(BUF);
     g_buf[1] = sysMap(BUF);
     sysUnlink(LOG_OLD);
@@ -3825,7 +3823,7 @@ static void* watchMain(void* arg) {
     drain();
     if (!sysExists(SC_BGM_DIR "/mcw-nojson")) monoHooks();
     drain();
-    notify("Music watch: %d functions watched. Play music, then use the quick menu", g_nHooks);
+    say("%d functions watched", g_nHooks);
     drain();
 
     // Writing the log, and how often each was called.

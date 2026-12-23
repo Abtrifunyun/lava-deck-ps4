@@ -121,7 +121,7 @@ cmake --fresh -G Ninja -S "$root" -B "$root\build\ps4" "-DCMAKE_BUILD_TYPE=Relea
 cmake --build "$root\build\ps4" --target spin_pkg
 ```
 
-The result is `build\ps4\Lava-Deck-01.39.pkg`. After a code change, only the last command is needed.
+The result is `build\ps4\Lava-Deck-01.43.pkg`. After a code change, only the last command is needed.
 
 ## 6. Install it on the PS4
 
@@ -131,7 +131,7 @@ Don't update the console's system software to do this, because that can remove t
 2. Upload the package, replacing `<PS4-IP>` with your console's address:
 
 ```powershell
-curl.exe --ftp-create-dirs -T "$root\build\ps4\Lava-Deck-01.39.pkg" "ftp://<PS4-IP>:2121/data/pkg/"
+curl.exe --ftp-create-dirs -T "$root\build\ps4\Lava-Deck-01.43.pkg" "ftp://<PS4-IP>:2121/data/pkg/"
 ```
 
 3. On the PS4, open **Settings > Debug Settings > Game > Package Installer** and pick the package.

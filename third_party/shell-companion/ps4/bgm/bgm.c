@@ -22,12 +22,14 @@
  */
 
 #include "../companion.h"
+#include "../favorites.h"
 #include "../probe/sys.h"
 #include "bgm.h"
 #include "dsp.h"
 #include "flac.h"
 #include "../client/sc_build.h"
 #include "minimp3.h"
+#include "row_icons.h"
 
 typedef int32_t (*FnOpen)(int32_t user, int32_t type, int32_t index, uint32_t len, uint32_t freq,
                           uint32_t param);
@@ -583,7 +585,34 @@ static struct {
     uint64_t artOff, artLen;  // the cover's image in the file (APIC), or 0
     char cover[128];          // that image as a file of its own, or ""
 } g_meta;
-static unsigned g_coverN;
+static unsigned g_coverN;  // counts on from the clock (begin): not from 0 in each copy of the module
+
+// At the start: the covers of a player before this one are deleted, and the
+// names go on from the clock, as the shell still shows an old picture for a
+// name it has loaded.
+static void coversOld(void) {
+    g_coverN = (unsigned)(sysNowUs() / 1000000u);
+    const int fd = sysOpen(SC_BGM_DIR, SC_O_RDONLY | SC_O_DIRECTORY, 0);
+    if (fd < 0) return;
+    static uint8_t buf[0x2000];
+    int n;
+    while ((n = sysGetdents(fd, buf, sizeof(buf))) > 0) {
+        for (int at = 0; at < n;) {
+            const int reclen = buf[at + 4] | buf[at + 5] << 8, len = buf[at + 7];
+            const char* name = (const char*)buf + at + 8;
+            if (!reclen) break;
+            if (len > 6 && len < 64 && !memcmp(name, "cover-", 6)) {
+                char path[160], file[64];
+                memcpy(file, name, (size_t)len);
+                file[len] = 0;
+                fmt(path, sizeof(path), SC_BGM_DIR "/%s", file);
+                sysUnlink(path);
+            }
+            at += reclen;
+        }
+    }
+    sysClose(fd);
+}
 
 // The cover as a file of its own, for the Music section's panel, which loads
 // a picture by its address alone (Spotify's, CoverArtLoadAsync(uri)): a new
@@ -595,7 +624,7 @@ static void coverWrite(const uint8_t* img) {
     if (!img) return;
     const int png = img[0] == 0x89 && img[1] == 'P' && img[2] == 'N' && img[3] == 'G';
     char path[128];
-    fmt(path, sizeof(path), SC_BGM_DIR "/cover-%u.%s", g_coverN++ % 1000u, png ? "png" : "jpg");
+    fmt(path, sizeof(path), SC_BGM_DIR "/cover-%u.%s", g_coverN++, png ? "png" : "jpg");
     const int fd = sysOpen(path, SC_O_WRONLY | SC_O_CREAT | SC_O_TRUNC, 0666);
     if (fd < 0) return;
     const int n = sysWrite(fd, img, (size_t)g_meta.artLen);
@@ -1372,7 +1401,8 @@ static const char* baseName(const char* path) {
 // The quick menu's Music section, with the music watch (ps4/mcw) answering
 // its requests from ebgm/, shows sections of playlists, each a picture and a
 // count, and a playlist's tracks. Written here from the queue, each time it
-// is read: a "Shell Companion" section with the whole queue, and "Albums",
+// is read: a "Lava Deck" section with the queue, all songs and the liked ones,
+// each with a picture of its own (row_icons.h), and "Albums",
 // one playlist an album, its cover as the picture.
 //
 // The shapes are the shell's own (ps4/README.md): recommended_views.json,
@@ -1659,6 +1689,15 @@ static const char* artSave(const uint8_t* img, uint64_t n, int kind) {
     return poolCopy(name);
 }
 
+// The pictures of Queue, All songs and Liked, in ebgm/art/ like a cover.
+// Their names are kept here, not in g_pool, which the next library empties.
+static char g_rowIcon[3][64];
+static void rowIcons(void) {
+    fmt(g_rowIcon[0], sizeof(g_rowIcon[0]), "%s", artSave(ICON_QUEUE, sizeof(ICON_QUEUE), 1));
+    fmt(g_rowIcon[1], sizeof(g_rowIcon[1]), "%s", artSave(ICON_SONGS, sizeof(ICON_SONGS), 1));
+    fmt(g_rowIcon[2], sizeof(g_rowIcon[2]), "%s", artSave(ICON_LIKED, sizeof(ICON_LIKED), 1));
+}
+
 // The file's title from its name, without its type or a video id.
 static const char* titleFromName(const char* path) {
     char t[LIB_TEXT];
@@ -1837,19 +1876,22 @@ static char* g_libOut;
 static size_t g_libOutCap;
 #define LIB_CAP g_libOutCap
 
-// The liked tracks (liked.txt, a path a line, as the music watch keeps it for
-// R3 "+"): their library numbers, into list; how many.
+// The app's favorite songs that are in the library (favorites.h): their
+// numbers, into list, the newest first; how many.
 static int likedList(int* list) {
     char* text;
     size_t mapped;
-    const int64_t len = readMapped(SC_BGM_DIR "/liked.txt", &text, &mapped);
+    const int64_t len = readMapped(FAVORITES, &text, &mapped);
     int n = 0;
     static uint8_t seen[MAX_TRACKS];
     memset(seen, 0, sizeof(seen));
     for (int64_t at = 0; at < len;) {
         int64_t end = at;
         while (end < len && text[end] != '\n' && text[end] != '\r') end++;
-        const int t = end > at ? pathFind(text + at, (size_t)(end - at)) : -1;
+        int t = -1;
+        char path[MAX_PATH + 8];
+        for (int slot = 0, n1; end > at && t < 0 && (n1 = favoritePath(text + at, (size_t)(end - at), slot, path, sizeof(path))); slot++)
+            t = pathFind(path, (size_t)n1);
         if (t >= 0 && !seen[t]) {
             seen[t] = 1;
             list[n++] = t;
@@ -1857,7 +1899,24 @@ static int likedList(int* list) {
         at = end + 1;
     }
     if (text) sysUnmap(text, mapped);
+    for (int a = 0, b = n - 1; a < b; a++, b--) {
+        const int t = list[a];
+        list[a] = list[b];
+        list[b] = t;
+    }
     return n;
+}
+
+// An album's small cover, made by the app and named by the album's name
+// (HomePlayer::tileFile); "" if it has made none.
+static const char* albumTile(const char* album) {
+    static char name[40];
+    char path[160];
+    uint64_t h = 14695981039346656037ull;
+    for (const char* p = album; *p; p++) h = (h ^ (uint8_t)*p) * 1099511628211ull;
+    fmt(name, sizeof(name), "album-%08x%08x.jpg", (uint32_t)(h >> 32), (uint32_t)h);
+    fmt(path, sizeof(path), ART_DIR "/%s&w=192&h=192", name);
+    return sysExists(path) ? name : "";
 }
 
 // An album's tracks, in the library's order; how many.
@@ -1870,21 +1929,14 @@ static int albumList(int a, int* list) {
 
 static int g_list[MAX_TRACKS];  // a list's numbers, made here (the player's thread only)
 
-// A list's picture: the album cover of its first track that has one.
-static int listArt(const int* list, int n) {
-    for (int k = 0; k < n; k++) {
-        const int a = g_lib[list[k]].albumId;
-        if (a >= 0 && a < g_nAlbums && (g_albums[a].art[0] || g_albums[a].url >= 0)) return a;
-    }
-    return -1;
-}
-
-static void viewList(size_t* at, const char* name, const char* id, int art, int total, int first) {
+// A list's picture: an icon of ours, else the cover of the album `art`.
+static void viewList(size_t* at, const char* name, const char* id, const char* icon, int art, int total, int first) {
     char* out = g_libOut;
     libAdd(out, LIB_CAP, at, "%s{\"name\":\"", first ? "" : ",");
     jsonPut(out, LIB_CAP, at, name);
     libAdd(out, LIB_CAP, at, "\",\"uri\":\"" LIB_URI "%s\",\"type\":\"playlist\",\"image_url\":\"", id);
-    if (art >= 0 && g_albums[art].art[0]) libAdd(out, LIB_CAP, at, LIB_URL "art/%s", g_albums[art].art);
+    if (icon && icon[0]) libAdd(out, LIB_CAP, at, LIB_URL "art/%s", icon);
+    else if (art >= 0 && g_albums[art].art[0]) libAdd(out, LIB_CAP, at, LIB_URL "art/%s", g_albums[art].art);
     else if (art >= 0 && g_albums[art].url >= 0) {  // a cover by its URL, the shell fetching it (0.72)
         const char* url = g_given[g_albums[art].url].cover;
         jsonPut(out, LIB_CAP, at, url);
@@ -1894,25 +1946,24 @@ static void viewList(size_t* at, const char* name, const char* id, int art, int 
     libAdd(out, LIB_CAP, at, "\",\"total\":%d}", total);
 }
 
-// The Music section's front page, recommended_views.json: Shell Companion
+// The Music section's front page, recommended_views.json: Lava Deck
 // (Queue, All songs, Liked), then Albums.
 static void writeViews(void) {
     if (!g_libOut) return;
     size_t at = 0;
     libAdd(g_libOut, LIB_CAP, &at, "{\"upgrade_scopes_required\":false,\"accounts_linked\":true,"
-                                   "\"views\":[{\"name\":\"Shell Companion\",\"lists\":[");
-    viewList(&at, "Queue", "queue", listArt(g_q, g_count), g_count, 1);
-    for (int i = 0; i < g_libCount; i++) g_list[i] = i;
-    viewList(&at, "All songs", "all", listArt(g_list, g_libCount), g_libCount, 0);
-    const int liked = likedList(g_list);
-    viewList(&at, "Liked", "liked", listArt(g_list, liked), liked, 0);
+                                   "\"views\":[{\"name\":\"Lava Deck\",\"lists\":[");
+    viewList(&at, "Queue", "queue", g_rowIcon[0], -1, g_count, 1);
+    viewList(&at, "All songs", "all", g_rowIcon[1], -1, g_libCount, 0);
+    viewList(&at, "Liked", "liked", g_rowIcon[2], -1, likedList(g_list), 0);
     libAdd(g_libOut, LIB_CAP, &at, "]}");
     if (g_nAlbums) {
         libAdd(g_libOut, LIB_CAP, &at, ",{\"name\":\"Albums\",\"lists\":[");
         for (int a = 0; a < g_nAlbums; a++) {
             char id[16];
             fmt(id, sizeof(id), "album%d", a);
-            viewList(&at, g_lib[g_albums[a].tracks].album, id,
+            const char* album = g_lib[g_albums[a].tracks].album;
+            viewList(&at, album, id, albumTile(album),
                      g_albums[a].art[0] || g_albums[a].url >= 0 ? a : -1,
                      albumList(a, g_list), a == 0);
         }
@@ -1978,6 +2029,7 @@ static void writeLibrary(void) {
     for (int i = 0; i < g_libCount; i++) libRead(i);
     cacheSave();
     writeRowArt();
+    rowIcons();
     artClean();
     logLine("library: tags of %d file(s) from the cache, %d read, in %lu ms", g_cacheHits, g_cacheReads,
             (unsigned long)((sysNowUs() - t0) / 1000u));
@@ -2101,12 +2153,12 @@ static void writeStatus(void) {
     fmt(text, sizeof(text),
         "protocol=%d\nstate=%s\nindex=%d\ncount=%d\npos_ms=%lu\ndur_ms=%lu\nfile=%s\nbeat_ms=%lu\n"
         "title=%s\nartist=%s\nalbum=%s\nart_off=%lu\nart_len=%lu\nvolume=%d\nrepeat=%d\nshuffle=%d\ncover=%s\n"
-        "queue_rev=%d\ntrack=%d\nart_rev=%d\n",
+        "queue_rev=%d\ntrack=%d\nart_rev=%d\ngain=%d\n",
         SC_BGM_PROTOCOL, stateName(g_state), g_index, g_count, (uint64_t)posMs, g_src.durMs,
         curPath(), (uint64_t)(sysNowUs() / 1000u), g_meta.title,
         g_meta.artist, g_meta.album, g_meta.artOff, g_meta.artLen, (int)g_volume, g_repeat, g_shuffle,
         g_index < g_count && g_given[g_q[g_index]].cover[0] ? g_given[g_q[g_index]].cover : g_meta.cover,
-        g_queueRev, g_index < g_count ? g_q[g_index] : -1, g_artRev);
+        g_queueRev, g_index < g_count ? g_q[g_index] : -1, g_artRev, (int) (dspGain() * 1000.0f));
     writeText(SC_BGM_STATUS, text);
     g_lastStatus = sysNowUs();
 }
@@ -2444,7 +2496,7 @@ static void runCommand(const char* text, int n) {
             notify("Added to the queue: %s", libTitle(v[0]));
         }
     } else if (IS("liked")) {
-        writeLiked();  // liked.txt changed (R3 "+"): the Liked list again
+        writeLiked();  // the favorites changed (R3 "+"): the Liked list again
     } else if (n > 7 && !memcmp(text, "repeat=", 7)) {
         g_repeat = text[7] == '1' ? 1 : text[7] == '2' ? 2 : 0;
     } else if (n > 8 && !memcmp(text, "shuffle=", 8)) {
@@ -2457,6 +2509,11 @@ static void runCommand(const char* text, int n) {
         for (int i = 7; i < n && text[i] >= '0' && text[i] <= '9'; i++) v = v * 10 + (text[i] - '0');
         g_volume = v > 32768 ? 32768 : v;
         applyVolume();
+    } else if (n > 5 && !memcmp(text, "gain=", 5)) {
+        // The app's leveling gain, times 1000: the song goes on as loud as it was.
+        int v = 0;
+        for (int i = 5; i < n && text[i] >= '0' && text[i] <= '9' && v < 10000; i++) v = v * 10 + (text[i] - '0');
+        dspGainSet((float) v / 1000.0f);
     } else if (IS("quit")) {
         stop("asked to quit");
         g_quit = 1;
@@ -2737,6 +2794,7 @@ static void* begin(void* arg) {
 #endif
     sysMkdir("/user/data/ShellCompanion", 0777);
     sysMkdir(SC_BGM_DIR, 0777);
+    coversOld();
     sysMkdir(SC_BGM_MUSIC, 0777);
     logOpen("ps4/bgm.log");
     char fw[64];

@@ -7,7 +7,7 @@
 #include <fstream>
 #include <vector>
 
-static std::string keyOf(const std::string &path) {
+std::string songKey(const std::string &path) {
     const std::string usb = "/mnt/usb";
     if (path.size() > usb.size() && path.compare(0, usb.size(), usb) == 0 &&
         std::isdigit((unsigned char) path[usb.size()])) {
@@ -23,9 +23,22 @@ void FavoriteSongs::load() {
             line.pop_back();
         }
         if (!line.empty()) {
-            songs[keyOf(line)] = ++last;
+            songs[songKey(line)] = ++last;
         }
     }
+}
+
+bool FavoriteSongs::reload() {
+    if (!std::ifstream(file)) {
+        return false;
+    }
+    std::unordered_map<std::string, int> before;
+    before.swap(songs);
+    last = 0;
+    load();
+    return songs.size() != before.size() || std::any_of(songs.begin(), songs.end(), [&](const auto &song) {
+        return before.count(song.first) == 0;
+    });
 }
 
 void FavoriteSongs::save() const {
@@ -50,7 +63,7 @@ void FavoriteSongs::save() const {
 }
 
 bool FavoriteSongs::toggle(const std::string &path) {
-    const std::string key = keyOf(path);
+    const std::string key = songKey(path);
     const bool added = songs.emplace(key, last + 1).second;
     if (added) {
         last++;
@@ -62,6 +75,6 @@ bool FavoriteSongs::toggle(const std::string &path) {
 }
 
 int FavoriteSongs::orderOf(const std::string &path) const {
-    const auto found = songs.find(keyOf(path));
+    const auto found = songs.find(songKey(path));
     return found == songs.end() ? 0 : found->second;
 }

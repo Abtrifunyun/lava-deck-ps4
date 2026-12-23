@@ -10,9 +10,11 @@ class NavRail : public c2d::Rectangle {
 public:
     enum class Item {
         Visuals,
+        Search,
         Library,
         Songs,
         Favorites,
+        Playlists,
         Files,
         Themes,
         Settings,
@@ -25,6 +27,8 @@ public:
     void setActive(Item item);
 
     void setHints(const std::string &text);
+
+    const std::string &getHints() const { return pageHints; }
 
     void focus();
 

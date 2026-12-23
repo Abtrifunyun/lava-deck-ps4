@@ -67,19 +67,6 @@ int MpvAudio::stop() {
     return handle ? mpv_command_string(handle, "stop") : -1;
 }
 
-void MpvAudio::setVolume(int percent) {
-    if (handle) {
-        double volume = percent;
-        mpv_set_property(handle, "volume", MPV_FORMAT_DOUBLE, &volume);
-    }
-}
-
-void MpvAudio::setAudioFilter(const std::string &filter) {
-    if (handle) {
-        mpv_set_property_string(handle, "af", filter.c_str());
-    }
-}
-
 bool MpvAudio::isPaused() {
     int flag = 0;
     if (handle) {

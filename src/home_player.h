@@ -7,25 +7,19 @@ bool isInBackground();
 
 const char *packageId();
 
+void showNotice(const char *text);
+
 class HomePlayer {
 public:
-    enum Menu { Off, Observe, On };
-
     explicit HomePlayer(const std::string &folder) : folder(folder) {}
 
-    void setMenu(Menu m) { menu = m; }
-
     void writeAudio(int eq, bool leveling) const;
-
-    bool isStale() const { return staleModule; }
 
     Player::Place start(bool wanted);
 
     void update(Player &player, bool wanted);
 
-    // Dev: if a trigger file appears (dropped over FTP), reload the plugin live
-    // so a new build takes effect with no app relaunch or reboot (test builds).
-    void checkReload();
+    void updateCovers(const Player &player, Covers &covers);
 
     void stop();
 
@@ -40,10 +34,15 @@ private:
 
     Player::Place readQueue() const;
 
+    void takeGain() const;
+
+    std::string tileFile(const std::string &album) const;
+
     std::string folder;
-    Menu menu = Off;
-    bool ready = false, tried = false, handed = false, away = false, staleModule = false;
+    bool ready = false, tried = false, handed = false, away = false;
     int frames = 0, offset = 0;
+    size_t tiledSongs = 0;
+    unsigned int tiledEpoch = 0;
 };
 
 #endif

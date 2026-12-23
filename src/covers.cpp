@@ -1,11 +1,13 @@
 #include "covers.h"
 #include "cross2d/skeleton/stb_image.h"
+#include "cross2d/skeleton/stb_image_write.h"
 
 extern "C" {
 #include <libavformat/avformat.h>
 }
 
 #include <dirent.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -19,6 +21,8 @@ static const size_t MIN_KNOWN = 40;
 static const double KNOWN_BYTES = 40e6;
 static const size_t MAX_WANTED = 48;
 static const int MAX_SIDE = 4096;
+static const int TILE_SIZE = 192;
+static const int TILE_QUALITY = 90;
 
 static bool readFile(const std::string &path, std::vector<uint8_t> &data) {
     std::ifstream in(path, std::ios::binary);
@@ -225,13 +229,64 @@ bool Covers::hasLocal(const CoverRequest &request) {
     return readPicture(request, data);
 }
 
-std::shared_ptr<const Cover> Covers::make(const std::vector<uint8_t> &data) const {
-    int width = 0, height = 0, parts = 0;
+static uint8_t *decode(const std::vector<uint8_t> &data, int &width, int &height) {
+    int parts = 0;
     if (!stbi_info_from_memory(data.data(), (int) data.size(), &width, &height, &parts) || width > MAX_SIDE ||
         height > MAX_SIDE) {
         return nullptr;
     }
-    uint8_t *pixels = stbi_load_from_memory(data.data(), (int) data.size(), &width, &height, &parts, 4);
+    return stbi_load_from_memory(data.data(), (int) data.size(), &width, &height, &parts, 4);
+}
+
+static void append(void *to, void *data, int size) {
+    const auto *from = (const uint8_t *) data;
+    auto *out = (std::vector<uint8_t> *) to;
+    out->insert(out->end(), from, from + size);
+}
+
+bool Covers::makeTile(const CoverTile &tile) {
+    if (access(tile.file.c_str(), F_OK) == 0) {
+        return false;
+    }
+    for (const CoverRequest &request: tile.from) {
+        std::vector<uint8_t> data, jpeg;
+        if (stopping || !readPicture(request, data)) {
+            continue;
+        }
+        int width = 0, height = 0;
+        uint8_t *pixels = decode(data, width, height);
+        if (!pixels) {
+            continue;
+        }
+        const std::vector<uint8_t> small = shrink(pixels, width, height, TILE_SIZE);
+        stbi_image_free(pixels);
+        if (!stbi_write_jpg_to_func(append, &jpeg, TILE_SIZE, TILE_SIZE, 4, small.data(), TILE_QUALITY)) {
+            return false;
+        }
+        const std::string part = tile.file + ".part";
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out.write((const char *) jpeg.data(), (std::streamsize) jpeg.size());
+        out.close();
+        if (out && std::rename(part.c_str(), tile.file.c_str()) == 0) {
+            return true;
+        }
+        std::remove(part.c_str());
+        return false;
+    }
+    return false;
+}
+
+void Covers::makeTiles(std::vector<CoverTile> next) {
+    std::lock_guard<std::mutex> lock(mutex);
+    tiles = std::move(next);
+    std::reverse(tiles.begin(), tiles.end());
+    tilesMade = 0;
+    wake.notify_one();
+}
+
+std::shared_ptr<const Cover> Covers::make(const std::vector<uint8_t> &data) const {
+    int width = 0, height = 0;
+    uint8_t *pixels = decode(data, width, height);
     if (!pixels) {
         return nullptr;
     }
@@ -247,9 +302,22 @@ void Covers::run() {
         CoverRequest request;
         {
             std::unique_lock<std::mutex> lock(mutex);
-            wake.wait(lock, [&] { return stopping || !wanted.empty(); });
+            wake.wait(lock, [&] { return stopping || !wanted.empty() || !tiles.empty(); });
             if (stopping) {
                 return;
+            }
+            if (wanted.empty()) {
+                const CoverTile tile = std::move(tiles.back());
+                tiles.pop_back();
+                const bool last = tiles.empty();
+                lock.unlock();
+                const bool made = makeTile(tile);
+                lock.lock();
+                tilesMade += made;
+                if (last && tiles.empty() && tilesMade > 0) {
+                    printf("Covers: %d small covers made for the home screen\n", tilesMade);
+                }
+                continue;
             }
             request = wanted.back();
         }

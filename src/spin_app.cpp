@@ -6,6 +6,8 @@
 #include "backdrop.h"
 #include "library_page.h"
 #include "settings_page.h"
+#include "playlists_page.h"
+#include "search_page.h"
 #include "songs_page.h"
 #include "sync_page.h"
 #include "themes_page.h"
@@ -21,7 +23,8 @@ static const double KEEP_SECONDS = 20;
 
 SpinApp::SpinApp(PictureSize &pictureSize, const std::string &saveFolder)
         : C2DRenderer({(float) pictureSize.width(), (float) pictureSize.height()}), picture(pictureSize),
-          saves(saveFolder), homePlayer(saveFolder.substr(0, saveFolder.rfind('/')) + "/ShellCompanion/ps4") {
+          saves(saveFolder), homePlayer(saveFolder.substr(0, saveFolder.rfind('/')) + "/ShellCompanion/ps4"),
+          playlists(saveFolder + "/playlists") {
     const Vector2f size = getSize();
     if (!available) {
         printf("Spin: no graphics, closing\n");
@@ -31,6 +34,7 @@ SpinApp::SpinApp(PictureSize &pictureSize, const std::string &saveFolder)
     setClearColor(Color::Black);
     ui.start(size, getIo()->getRomFsPath() + "skin/");
     player = new Player(getIo()->getRomFsPath(), saves);
+    playlists.load();
     view = new ViewSettings(saves + "/view.txt");
     view->load();
     player->setShuffled(view->shuffled);
@@ -43,9 +47,6 @@ SpinApp::SpinApp(PictureSize &pictureSize, const std::string &saveFolder)
     useTheme(view->theme);
     newTheme = false;
     buildScreens();
-#ifdef LAVA_MENU_ON
-    homePlayer.setMenu(HomePlayer::On);
-#endif
     player->start(homePlayer.start(view->keepPlaying));
     show(library, NavRail::Item::Library);
 }
@@ -60,13 +61,17 @@ void SpinApp::buildScreens() {
     favorites = new SongsPage(this, true);
     files = new FilesPage(this);
     themesPage = new ThemesPage(this);
+    search = new SearchPage(this);
+    playlistsPage = new PlaylistsPage(this);
     settings = new SettingsPage(this);
     sync = new SyncPage(this);
     about = new AboutPage(this);
-    for (Screen *each: {visuals, library, songs, favorites, files, themesPage, settings, sync, about}) {
+    for (Screen *each: {visuals, search, playlistsPage, library, songs, favorites, files, themesPage, settings, sync, about}) {
         add(each);
     }
     add(rail);
+    menu = new PlaylistMenu(this);
+    add(menu);
     keep = new KeepPicture(ui, getSize());
     add(keep);
 }
@@ -98,7 +103,7 @@ void SpinApp::applyTheme() {
     }
     screen->close();
     screen = nullptr;
-    for (C2DObject *each: std::initializer_list<C2DObject *>{visuals, library, songs, favorites, files, themesPage, settings,
+    for (C2DObject *each: std::initializer_list<C2DObject *>{visuals, search, playlistsPage, menu, library, songs, favorites, files, themesPage, settings,
                                                             sync, about, rail, backdrop, keep}) {
         delete each;
     }
@@ -140,7 +145,8 @@ void SpinApp::show(Screen *next, NavRail::Item item) {
         screen->setVisibility(Visibility::Hidden);
     }
     screen = next;
-    if (next == library || next == songs || next == favorites || next == files) {
+    if (next == library || next == songs || next == favorites || next == files || next == search ||
+        next == playlistsPage) {
         lastList = item;
     }
     rail->setActive(item);
@@ -154,8 +160,14 @@ void SpinApp::openItem(NavRail::Item item) {
         case NavRail::Item::Visuals:
             show(visuals, item);
             break;
+        case NavRail::Item::Search:
+            show(search, item);
+            break;
         case NavRail::Item::Library:
             show(library, item);
+            break;
+        case NavRail::Item::Playlists:
+            show(playlistsPage, item);
             break;
         case NavRail::Item::Songs:
             show(songs, item);
@@ -358,7 +370,7 @@ void SpinApp::onUpdate() {
         }
         steerVisuals();
         homePlayer.update(*player, view->keepPlaying);
-        homePlayer.checkReload();  // dev: live-reload the plugin on an FTP trigger (test builds)
+        homePlayer.updateCovers(*player, *covers);
         player->update(now, milkdrop);
         Backdrop::setMusic(view->lavaMusic ? player->getPulse().level() : 0, view->lavaMusic ? player->getPulse().kick() : 0);
         screen->refresh(now);
@@ -412,7 +424,9 @@ void SpinApp::handleKeys(double now) {
         }
         return;
     }
-    if (pressed & (Input::Key::Start | Input::Key::Select)) {
+    if (menu->isOpen()) {
+        menu->onKeys(pressed, held);
+    } else if (pressed & (Input::Key::Start | Input::Key::Select)) {
         rail->isFocused() ? rail->unfocus() : rail->focus();
     } else if (rail->isFocused()) {
         rail->onKeys(pressed, held);

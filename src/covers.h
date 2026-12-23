@@ -21,6 +21,11 @@ struct CoverRequest {
     bool empty() const { return key.empty(); }
 };
 
+struct CoverTile {
+    std::string file;
+    std::vector<CoverRequest> from;
+};
+
 struct Cover {
     std::vector<uint8_t> small;
     std::vector<uint8_t> large;
@@ -42,6 +47,8 @@ public:
 
     void forget(const std::string &prefix);
 
+    void makeTiles(std::vector<CoverTile> next);
+
     unsigned int getEpoch() const { return epoch; }
 
     int getSmallSize() const { return smallSize; }
@@ -62,12 +69,16 @@ private:
 
     std::shared_ptr<const Cover> make(const std::vector<uint8_t> &data) const;
 
+    bool makeTile(const CoverTile &tile);
+
     const int smallSize, largeSize;
     const size_t maxKnown;
     std::thread worker;
     std::mutex mutex, folderMutex;
     std::condition_variable wake;
     std::vector<CoverRequest> wanted;
+    std::vector<CoverTile> tiles;
+    int tilesMade = 0;
     std::unordered_map<std::string, Known> known;
     std::map<std::string, std::string> folderPictures;
     unsigned long long clock = 0;

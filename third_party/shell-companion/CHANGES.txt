@@ -30,3 +30,17 @@ Changed 2026-12-22:
 - ps4/probe/sys.c, sys.h: counts the threads it started.
 - ps4/client/shell_companion.c: a module left in the data folder is used by the test app only.
 - ps4/mcw/test/: new. Tests that run on a PC.
+
+Changed 2026-12-23:
+- ps4/bgm/bgm.c, row_icons.h (new): the list's heading is Lava Deck; Queue, All songs and Liked have pictures of their own;
+  an album shows the small cover the app made for it; the playing song's cover files are numbered on from the clock, and
+  those of an earlier player are deleted.
+- ps4/favorites.h (new), ps4/bgm/bgm.c, plus.c, ps4/mcw/mcw.c: "Liked" and "+" use the app's favorite songs in place of
+  liked.txt, the newest first.
+- ps4/mcw/mcw.c: library save and delete are answered with an empty body, as the shell takes any text for an error.
+- ps4/bgm/dsp.c, dsp.h: also used by the app itself, so that both sound the same. A limiter that looks 5 ms ahead in place of
+  cutting peaks off; float samples; a volume; the leveling's gain can be read and set, and silence keeps it.
+- ps4/bgm/bgm.c: "gain=" sets the leveling's gain, and status.txt has it.
+- ps4/mcw/mcw.c, logo.h (new): always the core title CUSA01780, with the entry's name, icon and logo the app's, and only while
+  its player is the music core. The logo is in the module. No notice when the watch is ready.
+- ps4/mcw/mcw.c: the entry is called Now Playing.

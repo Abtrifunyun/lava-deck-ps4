@@ -21,10 +21,6 @@ public:
 
     int stop();
 
-    void setVolume(int percent);
-
-    void setAudioFilter(const std::string &filter);
-
     bool isPaused();
 
     bool isPlaying();

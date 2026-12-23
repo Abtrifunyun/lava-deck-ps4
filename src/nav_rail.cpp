@@ -21,17 +21,19 @@ NavRail::NavRail(SpinApp *a) : Rectangle(a->getSize()), app(a), ui(a->getUi()) {
     };
     const Def defs[] = {
             {Item::Visuals,  "video.png",   "Visuals"},
+            {Item::Search,   "search.png",  "Search"},
             {Item::Library,  "album.png",   "Library"},
             {Item::Songs,    "audio.png",   "Songs"},
             {Item::Favorites, "heart.png",  "Favorites"},
+            {Item::Playlists, "playlist.png", "Playlists"},
             {Item::Files,    "folder.png",  "Files"},
             {Item::Themes,   "themes.png",  "Themes"},
             {Item::Settings, "options.png", "Settings"},
             {Item::About,    "menu.png",    "About"},
             {Item::Exit,     "exit.png",    "Exit"},
     };
-    for (int i = 0; i < 9; i++) {
-        const float y = i < 8 ? 76.0f + 62.0f * (float) i : ui.height - THEME_BAR_H - 44;
+    for (int i = 0; i < 11; i++) {
+        const float y = i < 10 ? 54.0f + 55.0f * (float) i : ui.height - THEME_BAR_H - 44;
         entries.push_back({defs[i].item, ui.picture(this, defs[i].icon, THEME_RAIL_W / 2.0f, y, 30),
                            ui.text(this, Medium, THEME_SOFT, THEME_RAIL_W + 4, y, 0, Origin::Left), y});
         entries.back().label->show(defs[i].label);

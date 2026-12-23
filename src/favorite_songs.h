@@ -4,11 +4,15 @@
 #include <string>
 #include <unordered_map>
 
+std::string songKey(const std::string &path);
+
 class FavoriteSongs {
 public:
     explicit FavoriteSongs(const std::string &file) : file(file) {}
 
     void load();
+
+    bool reload();
 
     bool toggle(const std::string &path);
 

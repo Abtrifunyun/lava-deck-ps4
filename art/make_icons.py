@@ -90,6 +90,19 @@ def themes(draw, s):
         draw.ellipse(((x - 2.6) * s, (y - 2.6) * s, (x + 2.6) * s, (y + 2.6) * s), fill=0)
 
 
+def search(draw, s):
+    draw.ellipse((4 * s, 4 * s, 25 * s, 25 * s), fill=255)
+    draw.ellipse((8.2 * s, 8.2 * s, 20.8 * s, 20.8 * s), fill=0)
+    draw.line([(22 * s, 22 * s), (30.5 * s, 30.5 * s)], fill=255, width=int(5 * s))
+    draw.ellipse((28.2 * s, 28.2 * s, 32.8 * s, 32.8 * s), fill=255)
+
+
+def playlist(draw, s):
+    for y, left in ((7, 4), (15, 4), (23, 18)):
+        draw.rounded_rectangle((left * s, y * s, 32 * s, (y + 4) * s), radius=2 * s, fill=255)
+    draw.polygon([(4 * s, 20 * s), (4 * s, 32 * s), (14 * s, 26 * s)], fill=255)
+
+
 def main():
     save("folder.png", folder)
     save("artist.png", artist)
@@ -102,6 +115,8 @@ def main():
     save("previous.png", previous_song)
     save("minus.png", minus)
     save("plus.png", plus)
+    save("search.png", search)
+    save("playlist.png", playlist)
 
 
 if __name__ == "__main__":

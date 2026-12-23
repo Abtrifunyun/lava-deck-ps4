@@ -69,33 +69,118 @@ static float biquad(const float* c, float* s, float in) {
     return out;
 }
 
+// The limiter, in place of cutting peaks off: the sound plays LOOK - 1 samples
+// (5 ms) late, so that the gain is down before a peak arrives. The gain is the
+// average over LOOK samples of the lowest gain any of the LOOK samples before
+// each needs, which is never more than a peak allows. Sound that never passes
+// full scale comes out as it went in.
+#define LOOK 240
+#define LIMIT 32768.0f
+#define RELEASE 0.0002f  // ~100 ms
+#define ONE (1 << 24)
+
+static float g_late[LOOK][2];
+static int32_t g_low[LOOK];
+static int64_t g_sum;
+static int g_at;
+static float g_hold = 1.0f;
+static struct {
+    int32_t gain;
+    uint32_t when;
+} g_min[LOOK];  // a queue of falling candidates for the lowest, oldest first
+static int g_first, g_count;
+static uint32_t g_now;
+static float g_volume = 1.0f, g_volumeNow = 1.0f;
+
+static void limiter(float* ch) {
+    if (!g_sum) {
+        for (int i = 0; i < LOOK; i++) g_low[i] = ONE;
+        g_sum = (int64_t) LOOK * ONE;
+    }
+    const float l = ch[0] < 0 ? -ch[0] : ch[0], r = ch[1] < 0 ? -ch[1] : ch[1];
+    const float peak = l > r ? l : r;
+    const float need = peak > LIMIT ? LIMIT / peak : 1.0f;
+    g_hold += (1.0f - g_hold) * RELEASE;
+    if (g_hold > 0.9999f) g_hold = 1.0f;
+    if (need < g_hold) g_hold = need;
+
+    const int32_t gain = (int32_t) (g_hold * ONE);
+    g_now++;
+    if (g_count && g_now - g_min[g_first].when >= LOOK) g_first = (g_first + 1) % LOOK, g_count--;
+    while (g_count && g_min[(g_first + g_count - 1) % LOOK].gain >= gain) g_count--;
+    const int last = (g_first + g_count++) % LOOK;
+    g_min[last].gain = gain;
+    g_min[last].when = g_now;
+
+    g_sum += g_min[g_first].gain - g_low[g_at];
+    g_low[g_at] = g_min[g_first].gain;
+    g_late[g_at][0] = ch[0];
+    g_late[g_at][1] = ch[1];
+    g_at = (g_at + 1) % LOOK;
+    const float now = (float) ((double) g_sum / ((double) LOOK * ONE));
+    ch[0] = g_late[g_at][0] * now;
+    ch[1] = g_late[g_at][1] * now;
+}
+
+void dspVolume(float volume) {
+    g_volume = volume < 0.0f ? 0.0f : volume > 1.0f ? 1.0f : volume;
+}
+
+float dspGain(void) {
+    return g_gain;
+}
+
+void dspGainSet(float gain) {
+    g_gain = gain < GAIN_MIN ? GAIN_MIN : gain > GAIN_MAX ? GAIN_MAX : gain;
+}
+
+// One sample of both channels, full scale 32768.
+static void step(float* ch) {
+    if (g_preset) {
+        const float(*coeff)[5] = g_eqCoeffs[g_preset];
+        for (int c = 0; c < 2; c++)
+            for (int b = 0; b < EQ_BANDS; b++) ch[c] = biquad(coeff[b], g_state[b][c], ch[c]);
+    }
+    if (g_leveling) {
+        const float mono = 0.5f * (ch[0] + ch[1]);
+        g_ms = g_ms * (1.0f - MS_RATE) + mono * mono * MS_RATE;
+        const float rms = fsqrt(g_ms);
+        // Silence, between songs or paused, keeps the gain it finds.
+        float want = rms > LEVEL_FLOOR ? LEVEL_TARGET / rms : g_gain;
+        if (want > GAIN_MAX) want = GAIN_MAX;
+        else if (want < GAIN_MIN) want = GAIN_MIN;
+        g_gain += (want - g_gain) * (want < g_gain ? GAIN_DOWN : GAIN_UP);
+        ch[0] *= g_gain;
+        ch[1] *= g_gain;
+    }
+    limiter(ch);
+    if (g_volumeNow != g_volume) {
+        g_volumeNow += (g_volume - g_volumeNow) * 0.002f;
+        const float left = g_volume - g_volumeNow;
+        if (left < 0.00001f && left > -0.00001f) g_volumeNow = g_volume;
+    }
+    ch[0] *= g_volumeNow;
+    ch[1] *= g_volumeNow;
+}
+
 void dspProcess(int16_t* x, int frames) {
-    if (!g_preset && !g_leveling) return;
-    const float(*coeff)[5] = g_eqCoeffs[g_preset];
-    for (int i = 0; i < frames; i++) {
-        float ch[2];
-        for (int c = 0; c < 2; c++) {
-            float v = (float) x[2 * i + c];
-            if (g_preset)
-                for (int b = 0; b < EQ_BANDS; b++) v = biquad(coeff[b], g_state[b][c], v);
-            ch[c] = v;
-        }
-        if (g_leveling) {
-            const float mono = 0.5f * (ch[0] + ch[1]);
-            g_ms = g_ms * (1.0f - MS_RATE) + mono * mono * MS_RATE;
-            const float rms = fsqrt(g_ms);
-            float want = rms > LEVEL_FLOOR ? LEVEL_TARGET / rms : GAIN_MIN;
-            if (want > GAIN_MAX) want = GAIN_MAX;
-            else if (want < GAIN_MIN) want = GAIN_MIN;
-            g_gain += (want - g_gain) * (want < g_gain ? GAIN_DOWN : GAIN_UP);
-            ch[0] *= g_gain;
-            ch[1] *= g_gain;
-        }
+    for (int i = 0; i < frames; i++, x += 2) {
+        float ch[2] = {(float) x[0], (float) x[1]};
+        step(ch);
         for (int c = 0; c < 2; c++) {
             float v = ch[c];
             if (v > 32767.0f) v = 32767.0f;
             else if (v < -32768.0f) v = -32768.0f;
-            x[2 * i + c] = (int16_t) (v >= 0.0f ? v + 0.5f : v - 0.5f);
+            x[c] = (int16_t) (v >= 0.0f ? v + 0.5f : v - 0.5f);
         }
+    }
+}
+
+void dspProcessFloat(float* x, int frames) {
+    for (int i = 0; i < frames; i++, x += 2) {
+        float ch[2] = {x[0] * 32768.0f, x[1] * 32768.0f};
+        step(ch);
+        x[0] = ch[0] / 32768.0f;
+        x[1] = ch[1] / 32768.0f;
     }
 }
